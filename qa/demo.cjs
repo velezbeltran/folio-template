@@ -36,6 +36,15 @@ async function main() {
 
   Object.assign(data, {mode: "live", version: "1", messages: []});
   data.state.prior = {scores: {kernel: {level: 3, evidence: "Previous attempt"}}};
+  const baseline = JSON.parse(JSON.stringify(data));
+  baseline.state.mastery.points = 0;
+  baseline.state.prior.scores.kernel.next_check = "Try <another> case";
+  Object.assign(baseline.state.stats.kernel, {level: 0, placement: 3, checks: []});
+  const placed = page(code.replace(/const D=.+;/, () => "const D=" + JSON.stringify({...baseline, mode:"demo"}) + ";"));
+  placed.act("progress");
+  assert.match(placed.content(), /Prior 3\/5/);
+  assert.match(placed.content(), /Try &lt;another&gt; case/);
+  assert.match(placed.content(), /Based on 1 criterion/);
   const calls = [];
   const live = page(code.replace(/const D=.+;/, () => "const D=" + JSON.stringify(data) + ";"),
     async (_, {body}) => {

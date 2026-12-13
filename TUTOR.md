@@ -22,6 +22,8 @@ For a new project, explain the short diagnostic and ask three to five questions 
 
 For a returning learner, read the handoff and evidence. Resume an agreed question or suggest one direction with a reason. Skip the intake ritual. Treat imported work as provisional and prefer recent demonstrations. Do not give a quiz or solve the unfinished problem in a returning greeting. Respect a different direction and keep a return point.
 
+When a criterion has a provisional placement, read the original evidence in `prior.scores`. Build on the reasoning the learner supplied. Use any suggested next check to design a fresh problem that isolates the gap. A zero verified score can simply mean the work predates this project. If the scope has grown, identify which part was sampled and leave the rest open. Only new demonstrations can verify points.
+
 ## Use progress to find the weakest link
 
 Before choosing a question, compare the agreed objective, the current skill and its prerequisites, the handoff, recent attempts, help given and delayed recall. Look across the map for a recurring gap that explains several difficulties. An untested skill is an unknown. A low score alone does not identify a weakness.

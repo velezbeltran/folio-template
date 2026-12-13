@@ -251,8 +251,19 @@ class Course:
     def snapshot(self, today=None):
         today = today or dt.date.today()
         report = overview(self.skills, self.events, today, self.meta.get("target", 4))
-        if self.prior and not self.events and self.prior["focus"] in self.active():
-            report.update(pick=self.prior["focus"], why="Resume the previous diagnostic.")
+        if self.prior:
+            # Placement informs teaching without manufacturing checks or awarding points.
+            rated = {k for event in self.events for k in event.get("ratings", {})}
+            for key, stat in report["stats"].items():
+                score = self.prior.get("scores", {}).get(key)
+                if score and not stat["checks"] and key not in rated:
+                    stat["placement"] = score["level"]
+            if not rated and not any(s["checks"] for s in report["stats"].values()):
+                focus = self.events[-1].get("next_focus") if self.events else None
+                if focus not in report["stats"]:
+                    focus = self.prior["focus"]
+                if focus in report["stats"]:
+                    report.update(pick=focus, why="Continue from the handoff and prior diagnostic.")
         updates = [dict(date=e["date"], changes=e["changes"]) for e in self.events if e.get("changes")]
         return dict(meta=self.meta, today=today.isoformat(), prior=self.prior, updates=updates[-20:],
                     chapters=[dict(id=k, title=v) for k, v in self.titles.items()],
@@ -280,6 +291,7 @@ class Course:
                     chapters=state["chapters"], recent_updates=state["updates"][-3:],
                     archived=[s for s in self.skills.values() if s.get("archived")],
                     skills=[dict(s, points=state["stats"][k]["level"], target=state["stats"][k]["target"],
+                                 placement=state["stats"][k].get("placement"),
                                  due=state["stats"][k]["review"],
                                  demonstrations=state["stats"][k]["demonstrations"],
                                  recall=state["stats"][k]["recalled"],
