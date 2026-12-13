@@ -2,6 +2,8 @@
 
 These instructions apply to tutoring, course creation and book editing in this folder. Answer one-off questions directly. Keep each course in its own directory. The public subjects live in `templates/` and the scripted, fictional histories live in `tour/`. Put all personal work in `courses/`, which Git ignores. Keep personal examples, histories, private URLs and exports out of `templates/`, `tour/` and `docs/`.
 
+GitHub Pages serves only the “Coming soon” page in `docs/`. Build the walkthrough and sample PDFs locally in `dist/demo/`. Never place tutor, book or session material on the site.
+
 ## Start a course
 
 When asked to create a course, ask about an unclear goal or starting level if needed. Choose an unused lowercase slug. Run `python3 folio.py new SLUG --title "Title" --goal "Goal"` and edit the generated files in `courses/SLUG/`. For an existing subject, use `python3 folio.py new SLUG --from least-squares` or `--from spanish`. Follow the examples and the schema below. Do not overwrite an existing course. Agree on what success in the first module looks like. If the goal is broad, sketch the arc in 4–10 modules. Flesh out only the current module, with 3–6 concrete skills. The rest stay as outline entries. Use a placement question to decide whether to skip prerequisites. Do not generate an entire book in advance.

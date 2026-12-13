@@ -2,9 +2,11 @@
 
 Study one question at a time, revise a textbook as you learn, and resume from evidence of your last attempt. Folio runs locally. Its course files are Markdown and JSON.
 
-[Try the interactive example](https://velezbeltran.github.io/folio-template/) · [Read the math book](docs/least-squares.pdf) · [Read the Spanish book](docs/spanish.pdf)
+## Try the example locally
 
-The example follows a fictional learner through a least-squares problem. Try **Give a full solution** or **Ask for a hint**, review the proposed chapter change, then return six weeks later. **Progress** shows what each choice records. The walkthrough uses scripted replies and resets when you reload. You can also open [docs/index.html](docs/index.html) from a downloaded copy with no installation.
+With Python 3.10+ and Pandoc 3 installed, run `python3 folio.py demo` and open `dist/demo/index.html` in a browser. This works offline without a Codex account.
+
+The example follows a fictional learner through a least-squares problem. Try **Give a full solution** or **Ask for a hint**, review the proposed chapter change, then return six weeks later. **Progress** shows what each choice records. The walkthrough uses scripted replies and resets when you reload.
 
 ## Start a local session
 
@@ -77,6 +79,6 @@ make demo
 
 The tests use Python, Pandoc and Node.js. They simulate Codex and exercise the HTTP handler through paired local sockets. Run `python3 qa/smoke.py` for an additional test on a loopback port. The demo build also needs pdfLaTeX. To refresh just the walkthrough, run `python3 folio.py demo`.
 
-Review the source and generated files in `docs/` before committing. GitHub Pages serves that folder from `main`. A copy in another account can enable the same Pages setting and update the project links in this README and `ui.html`. The public example always reads the templates and fictional records, even if you have a personal course with the same name.
+The walkthrough and sample PDFs stay in `dist/demo/`, which Git ignores. GitHub Pages serves only the “Coming soon” placeholder in `docs/`. Keep all manuscripts, PDFs, learning records and generated HTML outside that directory.
 
 The one-question approach draws inspiration from the [Jane Street Socratic Tutor](https://github.com/janestreet/agent_skills/blob/master/socratic-tutor/SKILL.md).

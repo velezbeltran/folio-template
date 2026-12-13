@@ -3,8 +3,11 @@
 /dist/
 history.jsonl
 *.pdf
-!/docs/least-squares.pdf
-!/docs/spanish.pdf
+
+# Only the placeholder belongs on GitHub Pages.
+/docs/*
+!/docs/index.html
+!/docs/.nojekyll
 
 # Machine settings and temporary files
 .env

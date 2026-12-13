@@ -49,7 +49,7 @@ function study(){
     btn('progress','View evidence →','link'))+
     label('In the book',btn('read/'+ch.id,ch.title+' →','link')+
       (demo?'':'<p>'+ (pending?revisionNote():btn('propose','Propose a chapter edit'))+'</p>'))+
-    (demo?label('About this example','<p>This lesson uses fictional answers. Reload to reset your changes.</p><p><a href="least-squares.pdf" target="_blank" rel="noopener">Read the sample PDF</a></p><p><a href="https://github.com/velezbeltran/folio-template" target="_blank" rel="noopener">Get the template on GitHub</a></p>'+btn('restart','Restart example','link')):label('Session',btn('new','Start fresh')));
+    (demo?label('About this example','<p>This lesson uses fictional answers. Reload to reset your changes.</p>'+btn('restart','Restart example','link')):label('Session',btn('new','Start fresh')));
   let body='', actions='';
   if(demo){
     body=who(['Tutor',D.question]);

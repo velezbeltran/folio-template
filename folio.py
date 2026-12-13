@@ -477,7 +477,7 @@ def serve(course):
 
 
 def demo():
-    # The public walkthrough must never load a learner's working copy or history.
+    # The offline walkthrough must never load a learner's working copy or history.
     c = Course("least-squares", template=True)
     c.load_history(ROOT / "tour" / "least-squares.jsonl")
     before = read(ROOT/"tour/original.md")
@@ -523,7 +523,7 @@ A new prediction is unique exactly when its predictor row annihilates $(3,1)^\to
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("demo", help="Rebuild the public, scripted walkthrough")
+    commands.add_parser("demo", help="Build the offline walkthrough under dist/demo/")
     new = commands.add_parser("new", help="Create a personal course with an empty history")
     new.add_argument("course")
     new.add_argument("--from", dest="source", help="Copy a subject from templates/")
@@ -546,10 +546,10 @@ def main():
             print(f"Start with python3 folio.py study {args.course}")
             return
         if not shutil.which("pandoc"):
-            parser.error("Install Pandoc 3 or open docs/index.html for the offline example.")
+            parser.error("Install Pandoc 3 to render Folio courses.")
         if args.command == "demo":
-            path = ROOT / "docs" / "index.html"
-            path.parent.mkdir(exist_ok=True)
+            path = ROOT / "dist" / "demo" / "index.html"
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(page(demo()), encoding="utf-8")
             print(path)
             return

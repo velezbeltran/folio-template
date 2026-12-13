@@ -91,6 +91,6 @@ if __name__ == "__main__":
     target = args.output or root / "dist" / (args.course + ".pdf")
     if not (source / "course.json").is_file():
         parser.error(f"Unknown course: {args.course}")
-    if not args.template and target.resolve().is_relative_to(root / "docs"):
-        parser.error("Only public templates may be exported to docs/. Use --template.")
+    if target.resolve().is_relative_to((root / "docs").resolve()):
+        parser.error("The website is separate from course exports. Choose a path under dist/.")
     build(source, target)

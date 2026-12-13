@@ -11,7 +11,7 @@ for(let name of ['least-squares','spanish']){
  const b=load('dist/'+name+'.html');assert(b.show().includes('<article>'));assert(!b.el('printed').innerHTML.includes('history.jsonl'));
 }
 for(let variant of ['solve','hint']){
- let b=load('docs/index.html');assert(b.show().includes('Which coefficient vectors'));
+ let b=load('dist/demo/index.html');assert(b.show().includes('Which coefficient vectors'));
  b.go(variant);assert(b.show().includes('Review proposed edit'));b.go('preview');assert(b.show().includes('Accept edit'));
  b.go('toggle');assert(b.show().includes('Suppose the columns'));b.go('toggle');
  b.go(variant==='solve'?'accept':'delay'); b.go('progress');assert(b.show().includes(variant==='solve'?'Derived the entire family':'asked for a hint'));b.go('study');b.go('later');assert(b.show().includes('Six weeks ago'));b.go('answer');assert(b.show().includes('constraint'));b.go('book');assert(b.show().includes(variant==='solve'?'The fit averages':'Suppose the columns'));b.go('restart');assert(b.show().includes('Choose a sample reply'));
