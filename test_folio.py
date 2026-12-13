@@ -156,6 +156,70 @@ class CourseTests(unittest.TestCase):
         self.assertIn('display="block"', rendered)
 
 
+    def test_project_preferences_survive_reload_without_affecting_history(self):
+        s = f.Session(self.c, interval=0)
+        original = self.c.config.read_bytes()
+        def run(action, **options):
+            return s.run(dict(action=action, version=s.generation, **options))
+        note = "Start from geometry.\nUse $x^2$ rather than </script>."
+        with patch.object(s.tutor, "ask", return_value=reply(outcome="discussion")) as ask:
+            run("start")
+            run("instructions", text=note)
+            self.assertEqual(len(s.chat), 1)
+            self.assertEqual(ask.call_count, 1)
+            self.assertFalse(self.c.events)
+            self.assertEqual(self.c.config.read_bytes(), original)
+            self.assertEqual(f.Course("calc").project_instructions, note)
+            with patch.object(f, "ROOT", Path(__file__).parent):
+                self.assertEqual(f.page(s.view()).count("</script>"), 1)
+            f.new_course("other", source="least-squares")
+            self.assertEqual(f.Course("other").project_instructions, "")
+            run("turn", text="Show me why.")
+            self.assertEqual(ask.call_args.args[0]["project_instructions"], note)
+            run("instructions", text="")
+            run("goals")
+            self.assertEqual(ask.call_args.args[0]["project_instructions"], "")
+            self.assertEqual(f.Course("calc").project_instructions, "")
+            self.assertNotIn("Start from geometry", self.c.log.read_text())
+
+    def test_project_preferences_available_while_planning(self):
+        f.new_course("biology")
+        s = f.Session(f.Course("biology"))
+        s.run(dict(action="instructions", text="Use drawings.", version=s.generation))
+        with patch.object(s.tutor, "ask", return_value=dict(reply="Which topic?", criteria=[])) as ask:
+            s.run(dict(action="start", version=s.generation))
+        self.assertEqual(ask.call_args.args[0]["project_instructions"], "Use drawings.")
+        self.assertFalse(s.c.events)
+
+    def test_project_instruction_guards(self):
+        for invalid in (3, "a"*6001, "\x00"):
+            with self.assertRaises(ValueError):
+                self.c.save_instructions(invalid)
+        self.c.instructions_path.write_text("Keep my edit.")
+        with self.assertRaisesRegex(ValueError, "changed on disk"):
+            self.c.save_instructions("Overwrite")
+        self.assertEqual(self.c.read_instructions(), "Keep my edit.")
+        self.c.instructions_path.unlink()
+        self.c.instructions_path.symlink_to(self.c.config)
+        with self.assertRaisesRegex(ValueError, "regular"):
+            self.c.save_instructions("Overwrite")
+        with self.assertRaisesRegex(ValueError, "Templates"):
+            f.Course("least-squares", template=True).save_instructions("Private")
+
+    def test_tutor_sees_book_and_cross_topic_evidence(self):
+        self.c.record(reply(skill="kernel", outcome="assisted", evidence="Needed a hint about rank."))
+        self.c.record(reply(skill="kernel", outcome="discussion"))
+        brief = self.c.brief("normal")
+        self.assertEqual(brief["current_chapter"]["id"], "projection")
+        self.assertIn(brief["current_chapter"]["title"], brief["chapter_text"])
+        self.assertEqual(brief["latest_by_criterion"]["kernel"]["evidence"], "Needed a hint about rank.")
+        self.assertNotIn("normal", brief["latest_by_criterion"])
+        tutor = f.Session(self.c).tutor.instructions
+        for phrase in ("deep, lasting mastery", "### Mathematics", "project_instructions",
+                       "reconstructs the key reasoning", "lasting reference", "weakest link"):
+            self.assertIn(phrase, tutor)
+
+
     def test_new_course(self):
         f.new_course("math", title="Theory & practice")
         self.assertEqual(f.Course("math").snapshot()["pick"], "explain")

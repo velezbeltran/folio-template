@@ -15,6 +15,18 @@
 </header>
 <div id="notice" role="status"></div>
 <main id="app"></main>
+<dialog id="preferences" aria-labelledby="settings-title" aria-describedby="settings-help">
+  <h2 id="settings-title">Project instructions</h2>
+  <p id="settings-course"></p>
+  <p id="settings-help">How should the tutor teach this subject? These preferences apply only to this project. Folio sends them to your Codex tutor from your next message onward.</p>
+  <textarea id="settings-text" aria-label="Teaching preferences" rows="9" maxlength="6000"
+    placeholder="For example, start with a geometric picture and help me discover the key step before showing a proof."></textarea>
+  <div id="settings-error" role="alert"></div>
+  <div class="settings-actions">
+    <button type="button" data-do="cancel-settings">Cancel</button>
+    <button type="button" class="primary" data-do="save-settings">Save instructions</button>
+  </div>
+</dialog>
 <script>
 "use strict";
 const D=/*DATA*/;

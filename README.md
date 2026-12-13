@@ -49,6 +49,12 @@ For a previous conversation, add an optional `prior.json` in the personal course
 
 This context informs the first suggestion. Progress keeps it separate from verified demonstrations. Use `python3 folio.py brief my-course` to inspect the current teaching context.
 
+## Project instructions
+
+Open **Study → Session → Project instructions**. During initial setup, **Project instructions** is directly beside the project title. Edit the teaching preferences, then choose **Save instructions**. Save an empty field to clear them. The next tutor message uses the change, including when planning or reviewing skills. Saving does not start a new conversation, score an attempt or run the editor.
+
+Folio keeps these preferences in the private course's PROJECT_INSTRUCTIONS.md and sends them to the tutor through your Codex account. They are separate from the shared [tutor guide](TUTOR.md) and the textbook. Stop the app before editing that file by hand.
+
 ## Book updates
 
 After four learner turns with something useful to review, a separate Codex thread reviews the relevant chapter, other chapters, notation, study evidence and the recent exchange. Both tutor and editor use the exposition guidelines in [BOOK_GUIDE.md](BOOK_GUIDE.md). The editor receives up to 12 recent exchanges from the current conversation (40,000 characters total, at most 9,000 per tutor reply), plus up to 32,000 characters of related chapters. New conversation clears this in-memory context. Only compact study records and revision history carry over. It may leave the text unchanged. Automatic revisions must preserve labels and pass a PDF build. Book shows the latest diff and an undo action. A compile checks layout and references. Review mathematical correctness yourself.
@@ -67,7 +73,7 @@ The app stores the course objective, active and archived skills, targets and pre
 
 Folio adapts the [Socratic Tutor rubric](https://github.com/janestreet/agent_skills/blob/master/socratic-tutor/SKILL.md). Each criterion carries 0–5 points. Levels are unassessed, recognition, following an argument, solving with help, solving independently, and teaching with edge cases.
 
-Two distinct demonstrations are required, including unaided recall. Help caps a demonstration at 3. Level 4 needs two independent demonstrations. Level 5 also requires teaching and handling an edge case. Discussion earns no points. A missed review can lower the score. The review intervals progress through 1, 7, 30 and 90 days. The default target is 4, configurable to 5 globally or per skill. After all targets are met, a fresh check of each criterion and one integrated problem complete the assessment.
+Two distinct demonstrations are required, including unaided recall. Help caps a demonstration at 3. For level 4 the tutor looks for two independent demonstrations showing intuition, reconstruction and transfer to a new case. At level 5 the learner also teaches the idea, connects it to other concepts and justifies what changes when an assumption fails. The tutor judges depth from the reasoning shown. The app checks the minimum evidence for a score change. Discussion earns no points. A missed review can lower the score. The review intervals progress through 1, 7, 30 and 90 days. New plans propose 5 for core ideas and 4 for supporting skills. Existing targets remain in effect until explicitly revised. After all targets are met, a fresh check of each criterion and one integrated problem complete the assessment.
 
 ## Development
 

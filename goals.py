@@ -54,8 +54,9 @@ All fields are required. Use "", 0 and [] for unused fields.
   evidence. The per-turn level is only an observation. Use score explicitly to change points.
   Consider a score whenever a new demonstration or failed review warrants one. For an
   increase require two distinct tasks at that level including unaided recall. A hint caps
-  a task at 3. Level 4 needs two independent solutions. Level 5 also requires teaching
-  and handling an edge case. Lower scores only for demonstrated difficulty or a correction.
+  a task at 3. For 4 require two independent solutions with evidence of intuition,
+  reconstruction and transfer. For 5 also require teaching from first principles, connections
+  and a justified prediction about an edge case. Check the reasoning before awarding points. Lower scores only for demonstrated difficulty or a correction.
   Never award points for the request itself or provisional ratings.
 Use existing active IDs for the current turn's skill and focus. No more than one edit and
 one score per skill. Choose a different existing focus if archiving the current one.

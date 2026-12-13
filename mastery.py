@@ -2,7 +2,7 @@
 import datetime as dt
 
 LEVELS = ("Unassessed", "Recognize", "Follow an argument", "Solve with help",
-          "Solve independently", "Teach and handle edge cases")
+          "Explain, reconstruct and apply independently", "Teach, connect and test the limits")
 INTERVALS = (1, 7, 30, 90)
 OUTCOMES = ["independent", "assisted", "missed", "discussion"]
 

@@ -151,12 +151,14 @@ function study() {
       ? `<div class="welcome">${btn("start", "Start conversation")}</div>`
       : "";
   const area = areas().find((a) => a.criteria.includes(focus));
+  const settings = demo ? "" : btn("settings", "Project instructions");
   const menu = planning
-    ? ""
+    ? settings
     : `<details class="menu"><summary>Session</summary>
     <aside>${side("Current focus", `<h3>${esc(area.name)}</h3>${current.area ? `<p>${esc(current.label)}</p>` : ""}`)}
       ${side("Mastery", total() + btn("progress", "View skill map", "link"))}
       ${side("Textbook", `<div id="bookState">${bookInfo()}</div>` + btn("book", "Open book", "link"))}
+      ${settings}
       ${demo ? "<p>Scripted example</p>" : btn("reset", "New conversation")}
     </aside></details>`;
   return `<div class="dialogue column">
@@ -289,7 +291,7 @@ function mastery() {
     <aside>${side("Course progress", total() + `<p>${stages[m.stage]}</p>`)}
     ${side(
       "How points work",
-      "<p>Each criterion earns points. A skill is at target when every criterion meets its target. Its level is the lowest of those scores. An increase needs two distinct demonstrations, including one unaided recall. A missed review can lower a score.</p>" +
+      "<p>Each criterion earns points. A skill is at target when every criterion meets its target. Its level is the lowest of those scores. An increase needs two distinct demonstrations, including one unaided recall. For 4, explain why the method works, reconstruct it and apply it in a new setting. For 5, also teach it and explain what happens when an assumption changes. A missed review can lower a score.</p>" +
         m.rubric
           .map((v, i) => `<p class="outline"><b>${i}</b>${esc(v)}</p>`)
           .join(""),
@@ -427,6 +429,31 @@ async function request(action, params = {}) {
     return request("start");
 }
 
+async function saveSettings() {
+  const field = $("settings-text");
+  const dialog = $("preferences");
+  if (field.readOnly) return;
+  $("settings-error").textContent = "";
+  field.readOnly = true;
+  for (const button of dialog.querySelectorAll("button"))
+    button.disabled = true;
+  try {
+    const result = await send("instructions", { text: field.value });
+    version = result.version;
+    D.project_instructions = result.project_instructions;
+    dialog.close();
+    $("notice").textContent = D.project_instructions.trim()
+      ? "Project instructions saved for the next message."
+      : "Project instructions cleared.";
+  } catch (error) {
+    $("settings-error").textContent = error.message;
+  } finally {
+    field.readOnly = false;
+    for (const button of dialog.querySelectorAll("button"))
+      button.disabled = false;
+  }
+}
+
 function act(action) {
   if (!busy) $("notice").textContent = "";
   if (["study", "book", "progress"].includes(action)) {
@@ -449,6 +476,18 @@ function act(action) {
     showLatest();
     return;
   }
+  if (action === "settings") {
+    const menu = document.querySelector(".menu[open]");
+    if (menu) menu.open = false;
+    $("settings-text").value = D.project_instructions || "";
+    $("settings-course").textContent = state.meta.title;
+    $("settings-error").textContent = "";
+    $("preferences").showModal();
+    $("settings-text").focus();
+    return;
+  }
+  if (action === "save-settings") return saveSettings();
+  if (action === "cancel-settings") return $("preferences").close();
   if (action === "toggle") {
     preview = !preview;
     paint();
@@ -470,6 +509,14 @@ document.addEventListener("click", (e) => {
   const button = e.target.closest("button[data-do]");
   if (button) act(button.dataset.do);
 });
+document.addEventListener(
+  "cancel",
+  (e) => {
+    if (e.target.id === "preferences" && $("settings-text").readOnly)
+      e.preventDefault();
+  },
+  true,
+);
 document.addEventListener("submit", (e) => {
   e.preventDefault();
   act("send");

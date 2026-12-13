@@ -2,6 +2,7 @@
 /courses/
 /dist/
 history.jsonl
+PROJECT_INSTRUCTIONS.md
 *.pdf
 
 # Only the placeholder belongs on GitHub Pages.

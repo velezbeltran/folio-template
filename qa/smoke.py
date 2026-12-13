@@ -88,10 +88,15 @@ def check(root, url, handler):
     version, revision = state["version"], state["book"]["revision"]
     chapter = root / "courses/least-squares/book/02-coefficients.tex"
     initial = chapter.read_bytes()
-    for action in ("start", "turn", "turn", "goals", "propose", "discard", "propose", "accept", "undo", "reset"):
+    for action in ("start", "instructions", "turn", "turn", "goals", "propose", "discard", "propose", "accept", "undo", "reset"):
         request(action, "https://example.org", 403)
         result = request(action)
         version = result["version"]
+        if action == "instructions":
+            assert result["project_instructions"] == "Study $x^2$."
+            assert not (chapter.parents[1] / "history.jsonl").read_bytes()
+            print("PASS project preferences")
+            continue
         info = result["book"]
         assert result["model"] == "gpt-6.3-astra"
         if action == "start":

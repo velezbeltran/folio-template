@@ -178,6 +178,8 @@ class Course:
         require(not (self.root / "book").is_symlink(), "Keep chapters inside the course directory.")
         self.config = self.root / "course.json"
         require(not self.config.is_symlink(), "Use a regular course.json file.")
+        self.instructions_path = self.root / "PROJECT_INSTRUCTIONS.md"
+        self.project_instructions = "" if template else self.read_instructions()
         self.meta = self.read_config()
         self.notation, self.paths, self.sources = book.load(self.root, migrate=migrate and not template)
         self.titles = book.index(self.sources)
@@ -197,6 +199,21 @@ class Course:
         if not template and self.log.exists():
             require(not self.log.is_symlink(), "Use a regular history file.")
             self.load_history(self.log)
+
+    def read_instructions(self):
+        path = self.instructions_path
+        require(not path.is_symlink() and (not path.exists() or path.is_file()),
+                "Use a regular PROJECT_INSTRUCTIONS.md inside this course.")
+        return read(path) if path.exists() else ""
+
+    def save_instructions(self, text):
+        require(not self.template, "Templates cannot be edited during study.")
+        require(isinstance(text, str) and len(text) <= 6000 and "\x00" not in text,
+                "Use up to 6,000 characters of teaching instructions.")
+        require(self.read_instructions() == self.project_instructions,
+                "Project instructions changed on disk. Restart Folio before editing them.")
+        book.atomic(self.instructions_path, text)
+        self.project_instructions = text
 
     def read_config(self):
         """Allow an existing course to acquire groups without rewriting live records."""
@@ -246,7 +263,17 @@ class Course:
         related = [skill] + self.skills[skill]["needs"]
         recent = [e for e in self.events if e["skill"] in related]
         checks = [e for e in recent if e["outcome"] != "discussion"]
+        # Include reasoning across the map even when today's chapter is on another branch.
+        latest = {}
+        for k, stat in state["stats"].items():
+            if stat["checks"]:
+                e = stat["checks"][-1]
+                latest[k] = {field: e.get(field) for field in
+                             ("date", "task", "outcome", "evidence", "level", "recall", "review")}
+        chapter = self.skills[skill]["chapter"]
         return dict(title=self.meta["title"], goal=self.meta["goal"], outline=self.meta["outline"][:20],
+                    project_instructions=self.project_instructions, latest_by_criterion=latest,
+                    current_chapter=dict(id=chapter, title=self.titles[chapter]),
                     areas=state["areas"], new_project=not self.events and not self.prior,
                     conventions=self.notation[:3500], focus=skill, suggestion=state["pick"],
                     rationale=state["why"], mastery=state["mastery"],
@@ -258,7 +285,7 @@ class Course:
                                  recall=state["stats"][k]["recalled"],
                                  evidence_limit=state["stats"][k]["supported"]) for k, s in self.active().items()],
                     last_handoff=state["resume"], prior=self.prior, evidence=checks[-6:], recent=recent[-3:],
-                    chapter_text=self.sources[self.skills[skill]["chapter"]][:12500],
+                    chapter_text=self.sources[chapter][:12500],
                     date=state["today"])
 
     def record(self, answer, *, review_goals=False):
@@ -348,15 +375,17 @@ actual skill tested, identified by skill. For discussion use the current focus. 
 asking for help, self-reports, asking for explanations, and untested topics are discussion.
 No unaided credit for echoing a hint. Use independent for an unaided demonstration on a new task,
 assisted for work with help, missed for a clearly wrong attempt. Levels describe observed work:
-0 untested, 1 recognizes, 2 follows reasoning, 3 solves with help, 4 solves independently,
-5 can teach and handle edge cases. Give the same concise task description for a repeated problem.
+0 untested, 1 recognizes, 2 follows reasoning, 3 solves with help, 4 shows independent
+understanding, 5 demonstrates deep mastery as defined above. Give the same concise task description for a repeated problem.
 Record concrete evidence of their reasoning and help given. Set recall only for unprompted retrieval
-without recent cues. Mark edge for handling an edge case, teach for explaining clearly enough to teach,
+without recent cues. Mark edge for correctly reasoning through a changed assumption or edge case,
+teach for an explanation from first principles that connects ideas,
 review for retesting earlier material. Mark phase final only on a fresh final assessment question
 for an outstanding skill, integration only on a problem combining skills after final checks.
 Offer this assessment when all goals are met and the learner is ready. A failed review needs repair.
-Use resume for what to revisit. Use insight for a useful explanation, confusion or candidate example
-for the textbook, otherwise an empty string. Omit personal details. No speech grades from text."""
+Use resume to capture the learner's progress, the most likely remaining gap and a way
+to check it. Use insight for a concrete improvement to a specific passage of the book,
+otherwise an empty string. Omit personal details. No speech grades from text."""
 
 
 def fields(course):
@@ -376,6 +405,8 @@ class Session:
         self.generation = secrets.token_hex(10)
         guidance = book_guide().partition("## LaTeX")[0].partition("\n")[2]
         self.tutor = Codex(TEACH + goals.INSTRUCTIONS + """
+Use latest_by_criterion to compare each last assessed attempt with recent work and the handoff.
+Use current_chapter and chapter_text for the reference book. Consult other chapters as needed.
 Use the following editorial principles when explaining ideas and preparing textbook insights.
 Identify missing definitions, key intermediate algebra and how one might discover the proof.
 You are the tutor. Use the usual conversational reply format. The editor handles LaTeX separately.
@@ -394,6 +425,7 @@ You are the tutor. Use the usual conversational reply format. The editor handles
 
     def view(self):
         return dict(mode="live", state=self.c.snapshot(), version=self.generation, plan=self.proposal,
+                    project_instructions=self.c.project_instructions,
                     focus=self.focus, messages=self.chat, book=self.editor.status(),
                     model=self.tutor.model, effort=self.tutor.effort)
 
@@ -402,6 +434,7 @@ You are the tutor. Use the usual conversational reply format. The editor handles
         fields = dict(id="string", area="string", label="string", target="integer",
                       needs={"type": "array", "items": {"type": "string"}})
         answer = self.tutor.ask(dict(mode="plan", title=c.meta["title"], goal=c.meta["goal"],
+                                    project_instructions=c.project_instructions,
                                     proposal=self.proposal, learner=text),
                                 dict(reply="string", criteria={"type": "array", "items": schema(fields)}))
         require(answer["reply"].strip(), "Missing plan introduction.")
@@ -487,6 +520,10 @@ You are the tutor. Use the usual conversational reply format. The editor handles
         action = data["action"]
         if action == "status":
             return dict(book=self.editor.status())
+        if action == "instructions":
+            self.c.save_instructions(data.get("text"))
+            self.generation = secrets.token_hex(10)
+            return dict(version=self.generation, project_instructions=self.c.project_instructions)
         if self.c.meta.get("planning"):
             if action == "approve":
                 self.approve()

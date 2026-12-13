@@ -640,3 +640,54 @@ main.book {
     padding-inline: 7px;
   }
 }
+
+#preferences {
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  width: min(570px, 94vw);
+  padding: clamp(18px, 4vw, 28px);
+  overflow-wrap: anywhere;
+  box-shadow: 0 20px 70px #0003;
+}
+#preferences::backdrop {
+  background: #0006;
+}
+#preferences h2 {
+  margin-bottom: 4px;
+}
+#settings-course {
+  margin-top: 0;
+  font-weight: 500;
+}
+#settings-help,
+#settings-error {
+  font-size: 14px;
+  color: var(--muted);
+}
+#settings-text {
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  max-height: 42dvh;
+  resize: vertical;
+}
+#settings-text:focus {
+  border-color: var(--muted);
+}
+#settings-error:not(:empty) {
+  margin-top: 12px;
+  color: var(--ink);
+}
+.settings-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 18px;
+}
+.settings-actions button {
+  margin: 0;
+}

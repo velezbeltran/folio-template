@@ -41,6 +41,7 @@ for line in sys.stdin:
         context = json.loads(data["input"][0]["text"])
         turns += 1
         if editor:
+            assert "project_instructions" not in context
             assert context["conversation"][-1]["learner"] == "Study $x^2$."
             assert context["conversation"][-1]["tutor"] == "What is $x^2$?"
             assert "projection" in context["other_chapters"]
@@ -48,6 +49,8 @@ for line in sys.stdin:
             answer = dict(latex=context["chapter"]+"\nAn added observation.\n", summary="Added an observation.")
         else:
             assert (turns == 1) == context["opening"]
+            assert context["project_instructions"] == ("" if turns == 1 else "Study $x^2$.")
+            assert context["current_chapter"]["id"] in ("projection", "coefficients")
             answer = dict(reply="Where would you like to begin?" if turns == 1 else "What is $x^2$?",
                           focus="kernel", skill="kernel", outcome="discussion", task="", evidence="",
                           insight="Consider an example.", resume="Test a new case.", phase="practice",
