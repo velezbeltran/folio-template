@@ -31,20 +31,28 @@ async function main() {
   assert.match(demo.content(), /iframe.*least-squares\.pdf/);
   assert.equal(fs.readFileSync("dist/demo/least-squares.pdf").subarray(0, 4).toString(), "%PDF");
   demo.act("progress");
-  assert.match(demo.content(), /2 of 4 criteria met/);
-  assert.match(demo.content(), /<strong>8<\/strong> \/ 20/);
+  assert.match(demo.content(), /2 of 4 criteria assessed/);
+  assert.match(demo.content(), /<strong>8<\/strong> \/ 10/);
 
   Object.assign(data, {mode: "live", version: "1", messages: []});
   data.state.prior = {scores: {kernel: {level: 3, evidence: "Previous attempt"}}};
   const baseline = JSON.parse(JSON.stringify(data));
-  baseline.state.mastery.points = 0;
+  Object.assign(baseline.state.mastery, {points: 11, maximum: 15, assessed: 3});
   baseline.state.prior.scores.kernel.next_check = "Try <another> case";
-  Object.assign(baseline.state.stats.kernel, {level: 0, placement: 3, checks: []});
-  const placed = page(code.replace(/const D=.+;/, () => "const D=" + JSON.stringify({...baseline, mode:"demo"}) + ";"));
+  Object.assign(baseline.state.stats.kernel, {level: 3, status: "Solve with help", checks: []});
+  const sample = () => page(code.replace(/const D=.+;/, () => "const D=" + JSON.stringify({...baseline, mode:"demo"}) + ";"));
+  const placed = sample();
   placed.act("progress");
-  assert.match(placed.content(), /Prior 3\/5/);
+  assert.match(placed.content(), /<strong>3\/5<\/strong>/);
   assert.match(placed.content(), /Try &lt;another&gt; case/);
-  assert.match(placed.content(), /Based on 1 criterion/);
+  assert.match(placed.content(), /3 of 4 criteria assessed/);
+  assert.match(placed.content(), /<strong>11<\/strong> \/ 15/);
+  assert.doesNotMatch(placed.content(), /provisional|verified here/i);
+  Object.assign(baseline.state.mastery, {points: 0, maximum: 0, assessed: 0});
+  const fresh = sample();
+  fresh.act("progress");
+  assert.match(fresh.content(), /No scores yet/);
+  assert.doesNotMatch(fresh.content(), /max="0"|0 \/ 0/);
   const calls = [];
   const live = page(code.replace(/const D=.+;/, () => "const D=" + JSON.stringify(data) + ";"),
     async (_, {body}) => {

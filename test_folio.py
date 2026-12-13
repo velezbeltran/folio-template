@@ -140,7 +140,7 @@ class CourseTests(unittest.TestCase):
         c.record(reply("A", recall=True))
         c.record(reply("B", goal_updates=[change("score", points=4)]))
         area = c.snapshot()["areas"][0]
-        self.assertEqual((area["met"], area["level"], area["ready"]), (1, 0, False))
+        self.assertEqual((area["met"], area["level"], area["assessed"], area["ready"]), (1, 4, 1, False))
         c.record(reply(outcome="discussion", goal_updates=[
             change("revise", area="Geometric reasoning", label="Justify orthogonality", chapter="projection", target=5)]))
         again = f.Course("calc")
@@ -301,28 +301,75 @@ class CourseTests(unittest.TestCase):
                     s.editor.decide("accept", s.editor.status()["revision"])
                 self.assertEqual(path.read_text(), old+"External.")
 
-    def test_diagnostic_is_context_only(self):
+    def test_diagnostic_seeds_one_score_without_inventing_checks(self):
         prior = dict(focus="kernel", resume="Discuss two predictors.",
-                     scores={"normal": dict(level=4, evidence="Previously solved.")})
+                     scores={"normal": dict(level=4, evidence="Previously solved."),
+                             "kernel": dict(level=0, evidence="Still open.")})
         (self.folder/"prior.json").write_text(f.encode(prior))
         course = f.Course("calc")
-        self.assertEqual(course.snapshot()["pick"], "kernel")
-        self.assertEqual(course.snapshot()["mastery"]["points"], 0)
-        self.assertEqual(course.snapshot()["stats"]["normal"]["placement"], 4)
-        self.assertNotIn("placement", course.snapshot()["stats"]["kernel"])
-        self.assertFalse(course.snapshot()["stats"]["normal"]["ready"])
-        self.assertEqual(course.brief("kernel")["prior"], prior)
+        state = course.snapshot()
+        self.assertEqual(state["pick"], "kernel")
+        m = state["mastery"]
+        self.assertEqual((m["points"], m["maximum"], m["assessed"], m["total"], m["goals"]), (4, 5, 1, 4, 1))
+        normal = state["stats"]["normal"]
+        self.assertTrue(normal["ready"])
+        self.assertEqual((normal["checks"], normal["demonstrations"], normal["due"]), ([], 0, None))
+        brief = course.brief("kernel")
+        self.assertEqual(brief["prior"], prior)
+        self.assertEqual(brief["mastery"], m)
+        self.assertEqual(brief["skills"][0]["points"], 4)
+        self.assertEqual(brief["skills"][0]["increase_limit"], 4)
+        self.assertFalse(course.events)
         course.record(reply(focus="fitted", outcome="discussion"))
         again = f.Session(f.Course("calc"))
         self.assertEqual(again.focus, "fitted")
         self.assertEqual(again.c.snapshot()["pick"], "fitted")
-        self.assertEqual(again.c.snapshot()["stats"]["normal"]["placement"], 4)
         self.assertEqual(again.c.snapshot()["resume"], "Try varying a coordinate.")
         again.c.record(reply(outcome="missed"))
+        self.assertEqual(again.c.snapshot()["mastery"]["points"], 4)
+        again.c.record(reply(outcome="discussion", goal_updates=[change("score", points=2)]))
         updated = f.Course("calc").snapshot()
-        self.assertNotIn("placement", updated["stats"]["normal"])
+        self.assertEqual(updated["updates"][-1]["changes"][0]["before"], "4/5")
         self.assertEqual(updated["prior"], prior)
-        self.assertEqual(updated["mastery"]["points"], 0)
+        self.assertEqual(updated["mastery"]["points"], 2)
+        self.assertEqual(updated["mastery"]["maximum"], 5)
+        self.assertFalse(updated["stats"]["normal"]["ready"])
+
+    def test_diagnostic_replacement_and_reset_survive_reload(self):
+        prior = dict(focus="normal", resume="Check geometry.",
+                     scores={"normal": dict(level=3, evidence="Solved with help."),
+                             "fitted": dict(level=2, evidence="Followed proof.")})
+        (self.folder/"prior.json").write_text(f.encode(prior))
+        (self.folder/"skill-map.json").write_text(f.encode({"Projection": ["normal", "fitted", "kernel"]}))
+        course = f.Course("calc")
+        self.assertEqual(course.snapshot()["areas"][0]["level"], 2)
+        self.assertEqual(course.snapshot()["areas"][0]["assessed"], 2)
+        course.record(reply("First", recall=True))
+        with self.assertRaisesRegex(ValueError, "evidence"):
+            course.record(reply(outcome="discussion", goal_updates=[change("score", points=4)]))
+        self.assertEqual(course.snapshot()["mastery"]["points"], 5)
+        course.record(reply("Second", goal_updates=[change("score", points=4)]))
+        state = f.Course("calc").snapshot()
+        self.assertEqual(state["stats"]["normal"]["checks"][-1]["change"], 1)
+        self.assertEqual(state["mastery"]["points"], 6)
+        self.assertEqual(state["mastery"]["maximum"], 10)
+        course.record(reply(outcome="discussion", goal_updates=[change("score", "fitted", points=0)]))
+        state = f.Course("calc").snapshot()
+        self.assertEqual(state["stats"]["fitted"]["level"], 0)
+        self.assertEqual(state["mastery"]["points"], 4)
+        self.assertEqual(state["mastery"]["maximum"], 5)
+        self.assertEqual(state["areas"][0]["level"], 4)
+        self.assertFalse(state["areas"][0]["ready"])
+
+    def test_unassessed_and_archived_items_do_not_change_denominator(self):
+        self.assertEqual(self.c.snapshot()["mastery"]["maximum"], 0)
+        prior = dict(focus="normal", resume="Review.", scores={"predict": dict(level=3, evidence="Help.")})
+        (self.folder/"prior.json").write_text(f.encode(prior))
+        course = f.Course("calc")
+        for action, expected in [("archive", (0, 0)), ("restore", (3, 5))]:
+            course.record(reply(outcome="discussion", goal_updates=[change(action, "predict")]))
+            m = f.Course("calc").snapshot()["mastery"]
+            self.assertEqual((m["points"], m["maximum"]), expected)
 
     def test_only_a_tutor_decision_moves_points(self):
         self.c.record(reply("Fit one", recall=True))

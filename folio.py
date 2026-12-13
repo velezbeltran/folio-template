@@ -195,7 +195,8 @@ class Course:
                     "Include a valid starting skill and a handoff in prior.json.")
             for key, item in self.prior.get("scores", {}).items():
                 require(key in self.skills and type(item["level"]) is int and 0 <= item["level"] <= 5
-                        and item["evidence"].strip(), "Check the provisional diagnostic.")
+                        and item["evidence"].strip(), "Check the starting diagnostic.")
+        self.initial_scores = {k: item["level"] for k, item in self.prior.get("scores", {}).items()}
         if not template and self.log.exists():
             require(not self.log.is_symlink(), "Use a regular history file.")
             self.load_history(self.log)
@@ -250,15 +251,10 @@ class Course:
 
     def snapshot(self, today=None):
         today = today or dt.date.today()
-        report = overview(self.skills, self.events, today, self.meta.get("target", 4))
-        if self.prior:
-            # Placement informs teaching without manufacturing checks or awarding points.
-            rated = {k for event in self.events for k in event.get("ratings", {})}
-            for key, stat in report["stats"].items():
-                score = self.prior.get("scores", {}).get(key)
-                if score and not stat["checks"] and key not in rated:
-                    stat["placement"] = score["level"]
-            if not rated and not any(s["checks"] for s in report["stats"].values()):
+        report = overview(self.skills, self.events, today, self.meta.get("target", 4), self.initial_scores)
+        if self.prior and report["mastery"]["stage"] == "practice":
+            if not any(e.get("ratings") for e in self.events) and not any(
+                    s["checks"] for s in report["stats"].values()):
                 focus = self.events[-1].get("next_focus") if self.events else None
                 if focus not in report["stats"]:
                     focus = self.prior["focus"]
@@ -291,11 +287,10 @@ class Course:
                     chapters=state["chapters"], recent_updates=state["updates"][-3:],
                     archived=[s for s in self.skills.values() if s.get("archived")],
                     skills=[dict(s, points=state["stats"][k]["level"], target=state["stats"][k]["target"],
-                                 placement=state["stats"][k].get("placement"),
                                  due=state["stats"][k]["review"],
                                  demonstrations=state["stats"][k]["demonstrations"],
                                  recall=state["stats"][k]["recalled"],
-                                 evidence_limit=state["stats"][k]["supported"]) for k, s in self.active().items()],
+                                 increase_limit=max(state["stats"][k]["level"], state["stats"][k]["supported"])) for k, s in self.active().items()],
                     last_handoff=state["resume"], prior=self.prior, evidence=checks[-6:], recent=recent[-3:],
                     chapter_text=self.sources[chapter][:12500],
                     date=state["today"])

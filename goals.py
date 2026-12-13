@@ -57,7 +57,8 @@ All fields are required. Use "", 0 and [] for unused fields.
   a task at 3. For 4 require two independent solutions with evidence of intuition,
   reconstruction and transfer. For 5 also require teaching from first principles, connections
   and a justified prediction about an edge case. Check the reasoning before awarding points. Lower scores only for demonstrated difficulty or a correction.
-  Never award points for the request itself or provisional ratings.
+  Diagnostic scores are already included in points. Never add them again or reset them
+  for lack of new attempts. Never award points for the request itself.
 Use existing active IDs for the current turn's skill and focus. No more than one edit and
 one score per skill. Choose a different existing focus if archiving the current one.
 """
@@ -138,14 +139,16 @@ def plan(course, event, updates, today, validate):
             check(old.get("modality") not in ("speech", "listening"), "Cannot assess audio from text.")
             points = item["points"]
             check(type(points) is int and 0 <= points <= 5, "Invalid mastery score.")
-            stats = progress(key, [*course.events, event], today)
+            stats = progress(key, [*course.events, event], today, initial=course.initial_scores.get(key, 0))
             previous = stats["level"]
             if points > previous:
                 check(points <= stats["supported"], "The requested score needs more independent evidence.")
             if previous == points:
                 continue
             ratings[key] = points
-            title, before, after = old["label"], f"{previous}/5", f"{points}/5"
+            title = old["label"]
+            before = f"{previous}/5" if previous else "Unassessed"
+            after = f"{points}/5" if points else "Unassessed"
         if before != after:
             changes.append(dict(action=action, id=key, title=title, before=before, after=after, reason=reason))
     validate(meta, course.titles)

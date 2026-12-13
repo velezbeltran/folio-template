@@ -31,11 +31,11 @@ python3 folio.py study my-course --open
 
 On first opening a blank course, describe your intended use and refine the proposed map in chat. **Accept map and begin** saves the criteria, prerequisite links and targets, then starts placement. Planning earns no points. Until acceptance the proposal lives in the running session. Templates already have a map.
 
-Each broad skill has one or more observable criteria. Each entry in the `skills` array in `course.json` stores an `area` (the broad skill), a `label` (one criterion), an ID, prerequisites and a chapter label. Entries without an area stand alone. For an existing course you can supply initial groupings in an optional `skill-map.json` such as `{"Interpreting a model": ["normal","fitted"]}`. Existing area fields take precedence. Progress shows each skill with its criteria and evidence. A skill meets its target when every criterion meets its own target. Its displayed level is the lowest of those scores. Points count individual criteria.
+Each broad skill has one or more observable criteria. Each entry in the `skills` array in `course.json` stores an `area` (the broad skill), a `label` (one criterion), an ID, prerequisites and a chapter label. Entries without an area stand alone. For an existing course you can supply initial groupings in an optional `skill-map.json` such as `{"Interpreting a model": ["normal","fitted"]}`. Existing area fields take precedence. Progress shows each skill with its criteria and evidence. A skill meets its target when every criterion meets its own target. Its displayed level is the lowest score among its assessed criteria. Coverage shows how many criteria have a score. Each scored criterion contributes up to five points. Unassessed criteria stay out of the points total until scored.
 
 Blank courses start with a single chapter. To expand the manuscript, add chapters and assign criteria to them in `course.json`. Define notation in `conventions.tex`. Add numbered LaTeX files under `book/`. Begin each file with `\chapter{Title}\label{chapter-id}` and give each section a stable label. Older section-based chapters are promoted automatically in memory. See the [book guidelines](BOOK_GUIDE.md) for the writing and proof standards. Back up the entire personal directory, including hidden revision files.
 
-For a previous conversation, add an optional `prior.json` in the personal course. Use the current skill IDs and explain the reasoning behind each provisional rating. For example,
+For a previous conversation, add an optional `prior.json` in the personal course. Use the current skill IDs and explain the reasoning behind each starting rating. For example,
 
 ```json
 {
@@ -47,7 +47,7 @@ For a previous conversation, add an optional `prior.json` in the personal course
 }
 ```
 
-This context informs the first suggestion. Progress keeps it separate from verified demonstrations. Use `python3 folio.py brief my-course` to inspect the current teaching context.
+The diagnostic supplies the starting scores and informs the first suggestion. Each later score replaces the earlier one for that criterion. Original evidence stays available in Progress. A discussion or a new check alone leaves the current score unchanged. Use `python3 folio.py brief my-course` to inspect the current teaching context.
 
 ## Project instructions
 
@@ -73,7 +73,7 @@ The app stores the course objective, active and archived skills, targets and pre
 
 Folio adapts the [Socratic Tutor rubric](https://github.com/janestreet/agent_skills/blob/master/socratic-tutor/SKILL.md). Each criterion carries 0–5 points. Levels are unassessed, recognition, following an argument, solving with help, solving independently, and teaching with edge cases.
 
-Two distinct demonstrations are required, including unaided recall. Help caps a demonstration at 3. For level 4 the tutor looks for two independent demonstrations showing intuition, reconstruction and transfer to a new case. At level 5 the learner also teaches the idea, connects it to other concepts and justifies what changes when an assumption fails. The tutor judges depth from the reasoning shown. The app checks the minimum evidence for a score change. Discussion earns no points. A missed review can lower the score. The review intervals progress through 1, 7, 30 and 90 days. New plans propose 5 for core ideas and 4 for supporting skills. Existing targets remain in effect until explicitly revised. After all targets are met, a fresh check of each criterion and one integrated problem complete the assessment.
+Increasing a score requires two distinct demonstrations, including unaided recall. Help caps a demonstration at 3. For level 4 the tutor looks for two independent demonstrations showing intuition, reconstruction and transfer to a new case. At level 5 the learner also teaches the idea, connects it to other concepts and justifies what changes when an assumption fails. The tutor judges depth from the reasoning shown. The app checks the minimum evidence for a score change. Discussion earns no points. A missed review can lower the score. The review intervals progress through 1, 7, 30 and 90 days. New plans propose 5 for core ideas and 4 for supporting skills. Existing targets remain in effect until explicitly revised. After all targets are met, a fresh check of each criterion and one integrated problem complete the assessment.
 
 ## Development
 

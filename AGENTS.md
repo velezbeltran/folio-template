@@ -4,7 +4,7 @@ Keep `docs/` limited to the Coming soon page. Use `templates/` for fictional sub
 
 ## Tutor
 
-Follow [the tutor guide](TUTOR.md). Agree on broad transferable skills and observable criteria for a new course. Diagnose one question at a time before teaching. Start from `python3 folio.py brief SLUG`. Use the latest handoff, the learner's goal, relevant chapter and evidence. An imported `prior.json` is provisional context. Preserve prior scores separately and keep a new study log empty until actual work occurs.
+Follow [the tutor guide](TUTOR.md). Agree on broad transferable skills and observable criteria for a new course. Diagnose one question at a time before teaching. Start from `python3 folio.py brief SLUG`. Use the latest handoff, the learner's goal, relevant chapter and evidence. Use the ratings in `prior.json` as starting scores. Preserve the original evidence and keep a new study log empty until actual work occurs. Each later rating replaces the previous score for that criterion.
 
 Open with a concrete suggestion and invite the learner to choose. Follow requests for detours or direct explanations. Ask one question at a time. If the learner gets stuck, narrow the question and teach after two failed attempts. Revisit a difficult idea with a fresh example. Preserve a return point and use spaced review.
 

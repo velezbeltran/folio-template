@@ -7,9 +7,11 @@ INTERVALS = (1, 7, 30, 90)
 OUTCOMES = ["independent", "assisted", "missed", "discussion"]
 
 
-def progress(skill, events, today, target=4):
+def progress(skill, events, today, target=4, initial=0):
     checks, dates, demonstrations = [], [], {}
-    level = peak = supported = 0
+    # A diagnostic sets the starting level. It does not invent attempts or recall.
+    level = peak = initial
+    supported = 0
     last = due = None
     for event in events:
         # Older records were scored automatically. New records carry an explicit
@@ -66,9 +68,12 @@ def progress(skill, events, today, target=4):
                              for _, e in demonstrations.values()))
 
 
-def overview(skills, events, today, target):
+def overview(skills, events, today, target, initial=None):
+    initial = initial or {}
     skills = {k: v for k, v in skills.items() if not v.get("archived")}
-    stats = {k: progress(k, events, today, v.get("target", target)) for k, v in skills.items()}
+    stats = {k: progress(k, events, today, v.get("target", target), initial.get(k, 0))
+             for k, v in skills.items()}
+    assessed = {k for k, s in stats.items() if s["level"] > 0}
     points = sum(s["level"] for s in stats.values())
     met = {k for k in stats if stats[k]["ready"]}
     # A failed final check reopens the assessment. A mixed problem comes last.
@@ -96,7 +101,8 @@ def overview(skills, events, today, target):
     remaining = [k for k in skills if k not in passed]
     stage = ("practice" if len(met) < len(skills) else "final" if remaining else
              "integration" if not integrated else "complete")
-    summary = dict(points=points, maximum=len(skills)*5, goals=len(met), total=len(skills),
+    summary = dict(points=points, maximum=len(assessed)*5, assessed=len(assessed),
+                   goals=len(met), total=len(skills),
                    target=target, stage=stage, remaining=remaining, rubric=LEVELS)
     eligible = [k for k in skills if all(stats[i]["ready"] for i in skills[k]["needs"])]
     repair = [k for k in eligible if stats[k]["checks"] and not stats[k]["ready"]
@@ -115,12 +121,13 @@ def overview(skills, events, today, target):
         pick, reason = fresh[0], "Explore the next idea and find out what already feels familiar."
     else:
         pick, reason = eligible[0], "The mixed assessment is complete. Review or choose a new direction."
-    # A broad skill is only as strong as its least established criterion.
+    # Report the weakest assessed level and coverage. Every criterion still has to meet its target.
     groups = {}
     for key, skill in skills.items():
         name = skill.get("area") or skill.get("label", key)
         groups.setdefault(name, []).append(key)
-    areas = [dict(name=name, criteria=ids, level=min(stats[k]["level"] for k in ids),
+    areas = [dict(name=name, criteria=ids, assessed=sum(k in assessed for k in ids),
+                  level=min((stats[k]["level"] for k in ids if k in assessed), default=0),
                   met=sum(k in met for k in ids), ready=all(k in met for k in ids))
              for name, ids in groups.items()]
     return dict(stats=stats, areas=areas, mastery=summary, pick=pick, why=reason)

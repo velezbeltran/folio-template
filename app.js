@@ -51,30 +51,15 @@ function areas() {
 function total() {
   const m = state.mastery;
   const skills = areas();
-  const scores = Object.values(state.prior?.scores || {});
-  const initial = scores.reduce((n, s) => n + s.level, 0);
-  if (
-    scores.length &&
-    !m.points &&
-    Object.values(state.stats).some((p) => p.placement != null)
-  ) {
-    return (
-      tiny("Prior diagnostic · provisional") +
-      `<div class="score"><strong>${initial}</strong> / ${scores.length * 5} points</div>
-       <p>Based on ${scores.length} ${scores.length === 1 ? "criterion" : "criteria"} in the original diagnostic. New work counts toward verified mastery.</p>
-       <p>${skills.length} skills · ${m.total} criteria</p>`
-    );
-  }
-  const imported = scores.length
-    ? `<p>Prior diagnostic · ${initial}/${scores.length * 5} (provisional)</p>` +
-      tiny("Verified here")
-    : "";
-  return (
-    imported +
-    `<div class="score"><strong>${m.points}</strong> / ${m.maximum} criterion points</div>
-    <progress aria-label="Mastery points" value="${m.points}" max="${m.maximum}"></progress>
-    <p>${skills.filter((a) => a.ready).length} of ${skills.length} skills at target · ${m.goals} of ${m.total} criteria met</p>`
-  );
+  if (m.assessed == null)
+    return "<p>Restart Folio to load the current scoring system.</p>";
+  const points = m.assessed
+    ? `<div class="score"><strong>${m.points}</strong> / ${m.maximum} points</div>
+       <progress aria-label="Points on assessed criteria" value="${m.points}" max="${m.maximum}"></progress>`
+    : "<p>No scores yet</p>";
+  return `${points}
+    <p>${m.assessed} of ${m.total} criteria assessed${m.total > m.assessed ? " · " + (m.total - m.assessed) + " unassessed" : ""}</p>
+    <p>${m.goals} of ${m.total} criteria at target · ${skills.filter((a) => a.ready).length} of ${skills.length} skills at target</p>`;
 }
 
 function bookInfo() {
@@ -234,6 +219,7 @@ function bookPage() {
 
 function mastery() {
   const m = state.mastery;
+  if (m.assessed == null) return total();
   const stages = {
     practice: "Meet every criterion to unlock the mixed assessment.",
     final:
@@ -246,20 +232,17 @@ function mastery() {
   const criterion = (s) => {
     const p = state.stats[s.id];
     const prior = state.prior?.scores?.[s.id];
-    const placed = p.placement != null;
-    const score = placed
-      ? "Prior " + p.placement + "/5"
-      : p.level
-        ? p.level + "/5"
-        : p.checks.length
-          ? "In progress"
-          : "Unassessed";
+    const score = p.level
+      ? p.level + "/5"
+      : p.checks.length
+        ? "In progress"
+        : "Unassessed";
     const evidence = p.checks
       .slice()
       .reverse()
       .map(
         (e) => `<div class="check">
-      ${tiny(date(e.date) + " / " + e.outcome + " / " + e.earned + " of 5")}
+      ${tiny(date(e.date) + " / " + e.outcome + (e.earned ? " / score after check " + e.earned + "/5" : " / awaiting a score"))}
       <b>${esc(e.task)}</b><p>${esc(e.evidence)}</p>
       ${e.recall ? "<small>Unaided recall</small>" : ""}</div>`,
       )
@@ -267,10 +250,10 @@ function mastery() {
     return `<details class="row" ${s.id === focus ? "open" : ""}>
       <summary><span>${esc(s.label)}</span><strong>${score}</strong></summary>
       <div class="inner">
-        <progress max="5" value="${p.placement ?? p.level}" aria-label="${placed ? "Prior diagnostic · " : ""}${esc(s.label)}"></progress>
-        <p>${placed ? "Provisional" : esc(p.status)} · Target ${p.target}/5${p.ready ? " reached" : ""}</p>
-        ${prior ? `<p><b>Prior diagnostic · ${prior.level}/5</b><br>${esc(prior.evidence)}</p>` : ""}
-        ${placed && prior?.next_check ? `<p><b>Next check</b><br>${esc(prior.next_check)}</p>` : ""}
+        ${p.level ? `<progress max="5" value="${p.level}" aria-label="${esc(s.label)}"></progress>` : ""}
+        <p>${esc(p.status)} · Target ${p.target}/5${p.ready ? " reached" : ""}</p>
+        ${prior ? `<p><b>Diagnostic evidence${prior.level && prior.level !== p.level ? " · Started at " + prior.level + "/5" : ""}</b><br>${esc(prior.evidence)}</p>` : ""}
+        ${prior?.next_check && !p.checks.length && !p.ready && p.level === prior.level ? `<p><b>Next check</b><br>${esc(prior.next_check)}</p>` : ""}
         ${p.due ? `<p class="quiet">Review ${date(p.due)}${p.review ? " (due)" : ""}</p>` : ""}
         ${!p.ready && p.checks.length ? `<p class="quiet">${p.demonstrations} distinct demonstrations · ${p.recalled ? "Recall recorded" : "Still need unaided recall"}</p>` : ""}
         ${demo ? "" : btn("focus/" + s.id, "Discuss this topic")}
@@ -284,21 +267,19 @@ function mastery() {
       );
       if (!members[0].area && members.length === 1)
         return criterion(members[0]);
-      const placed = a.criteria.filter(
-        (id) => state.stats[id].placement != null,
-      ).length;
-      const progress = members.some((s) => state.stats[s.id].checks.length);
-      const status = a.ready
-        ? "At target"
-        : a.level
-          ? a.level + "/5"
-          : progress
-            ? "In progress"
-            : placed
-              ? "Provisional"
-              : "Unassessed";
+      const status = a.level
+        ? a.level + "/5"
+        : members.some((s) => state.stats[s.id].checks.length)
+          ? "In progress"
+          : "Unassessed";
+      const coverage = a.assessed + " of " + members.length + " assessed";
+      const target = a.ready
+        ? " · At target"
+        : a.met
+          ? " · " + a.met + " at target"
+          : "";
       return `<details class="area" ${a.criteria.includes(focus) ? "open" : ""}>
-      <summary><span>${esc(a.name)}<small>${a.met} of ${members.length} criteria met${placed ? " · " + placed + (placed === 1 ? " prior rating" : " prior ratings") : ""}${a.criteria.includes(focus) ? " · Current focus" : ""}</small></span>
+      <summary><span>${esc(a.name)}<small>${coverage}${target}${a.criteria.includes(focus) ? " · Current focus" : ""}</small></span>
       <strong>${status}</strong></summary>
       <div class="criteria">${members.map(criterion).join("")}</div></details>`;
     })
@@ -327,7 +308,7 @@ function mastery() {
     <aside>${side("Course progress", total() + `<p>${stages[m.stage]}</p>`)}
     ${side(
       "How points work",
-      "<p>Each criterion earns points. A skill is at target when every criterion meets its target. Its level is the lowest of those scores. An increase needs two distinct demonstrations, including one unaided recall. For 4, explain why the method works, reconstruct it and apply it in a new setting. For 5, also teach it and explain what happens when an assumption changes. A missed review can lower a score.</p>" +
+      "<p>Only assessed criteria count toward points. Each starts with its diagnostic score if available. The tutor can revise that score as you work. A skill shows the lowest assessed score and reaches its target when every criterion meets its target. An increase needs two distinct demonstrations, including one unaided recall. For 4, explain why the method works, reconstruct it and apply it in a new setting. For 5, also teach it and explain what happens when an assumption changes. A missed review can lower a score.</p>" +
         m.rubric
           .map((v, i) => `<p class="outline"><b>${i}</b>${esc(v)}</p>`)
           .join(""),
