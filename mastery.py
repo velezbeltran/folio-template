@@ -115,4 +115,12 @@ def overview(skills, events, today, target):
         pick, reason = fresh[0], "Explore the next idea and find out what already feels familiar."
     else:
         pick, reason = eligible[0], "The mixed assessment is complete. Review or choose a new direction."
-    return dict(stats=stats, mastery=summary, pick=pick, why=reason)
+    # A broad skill is only as strong as its least established criterion.
+    groups = {}
+    for key, skill in skills.items():
+        name = skill.get("area") or skill.get("label", key)
+        groups.setdefault(name, []).append(key)
+    areas = [dict(name=name, criteria=ids, level=min(stats[k]["level"] for k in ids),
+                  met=sum(k in met for k in ids), ready=all(k in met for k in ids))
+             for name, ids in groups.items()]
+    return dict(stats=stats, areas=areas, mastery=summary, pick=pick, why=reason)

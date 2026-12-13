@@ -21,7 +21,8 @@ const date = (d) =>
   });
 const demo = D.mode === "demo";
 const original = D.messages.slice();
-let state = D.state,
+let plan = D.plan,
+  state = D.state,
   messages = D.messages,
   version = D.version,
   focus = D.focus;
@@ -33,8 +34,23 @@ let book = D.book,
 let pollTimer,
   answered = false;
 
+function areas() {
+  // A browser refresh may reach a session started before skill grouping.
+  return (
+    state.areas ||
+    state.meta.skills
+      .filter((s) => !s.archived)
+      .map((s) => ({
+        name: s.label,
+        criteria: [s.id],
+        ready: state.stats[s.id].ready,
+      }))
+  );
+}
+
 function total() {
   const m = state.mastery;
+  const skills = areas();
   const scores = Object.values(state.prior?.scores || {});
   const imported = scores.length
     ? `<p>Prior diagnostic · ${scores.reduce((n, s) => n + s.level, 0)}/${scores.length * 5} (provisional)</p>` +
@@ -42,9 +58,9 @@ function total() {
     : "";
   return (
     imported +
-    `<div class="score"><strong>${m.points}</strong> / ${m.maximum} points</div>
+    `<div class="score"><strong>${m.points}</strong> / ${m.maximum} criterion points</div>
     <progress aria-label="Mastery points" value="${m.points}" max="${m.maximum}"></progress>
-    <p>${m.goals} of ${m.total} goals reached</p>`
+    <p>${skills.filter((a) => a.ready).length} of ${skills.length} skills at target · ${m.goals} of ${m.total} criteria met</p>`
   );
 }
 
@@ -60,9 +76,9 @@ function bookInfo() {
   )}</p>`;
 }
 
-function goalChanges(changes, heading = "Goals updated") {
+function goalChanges(changes, heading = "Skill map updated") {
   if (!changes) return "";
-  if (!changes.length) return tiny("Goals reviewed · No changes saved");
+  if (!changes.length) return tiny("Skills reviewed · No changes saved");
   return `<section class="goal-update">${tiny(heading)}
     ${changes
       .map(
@@ -77,14 +93,38 @@ function goalChanges(changes, heading = "Goals updated") {
 }
 
 function goalButton() {
-  return demo ? "" : btn("goals", "Update goals");
+  return demo ? "" : btn("goals", "Review skills", "link");
+}
+
+function proposal() {
+  if (!plan?.length) return "";
+  const map = new Map();
+  for (const row of plan) {
+    if (!map.has(row.area)) map.set(row.area, []);
+    map.get(row.area).push(row);
+  }
+  return `<section class="plan"><h2>Proposed skill map</h2>
+    ${[...map]
+      .map(
+        ([area, items]) =>
+          `<h3>${esc(area)}</h3><ul>${items
+            .map(
+              (x) => `<li>${esc(x.label)} <small>· ${x.target}/5</small>
+    ${x.needs.length ? `<small>After ${x.needs.map((k) => esc(plan.find((s) => s.id === k)?.label)).join(", ")}</small>` : ""}</li>`,
+            )
+            .join("")}</ul>`,
+      )
+      .join("")}
+    <p>Describe any changes in chat, or accept the map to start a short diagnostic.</p>
+    ${btn("approve", "Accept map and begin", "primary")}</section>`;
 }
 
 function study() {
+  const planning = state.meta.planning;
   const transcript = messages
     .map(
       ([role, text, changes]) =>
-        `<div class="message ${role === "You" ? "user" : ""}">${tiny(role)}${text}${goalChanges(changes)}</div>`,
+        `<article aria-label="${esc(role)}" class="message ${role === "You" ? "user" : ""}">${text}${goalChanges(changes)}</article>`,
     )
     .join("");
   let composer;
@@ -97,53 +137,34 @@ function study() {
         btn("intuition", "Start with the geometry");
   } else {
     composer = `<form id="composer">
-      <textarea id="draft" rows="2" maxlength="6000" aria-label="Your message"
-        placeholder="Ask a question, share an idea, or suggest a different topic…">${esc(draft)}</textarea>
-      <div class="line"><span>Use $…$ for math · Shift + Enter for a new line</span>
-      ${btn("send", "Send", "primary")}</div></form>`;
+      <textarea id="draft" rows="1" maxlength="6000" aria-label="Your message"
+        placeholder="${planning ? "Describe what you want to master" : "Ask anything or work through an idea"}">${esc(draft)}</textarea>
+      <button type="submit" aria-label="Send message" title="Send message" id="send" class="primary" ${!draft.trim() || busy ? "disabled" : ""}>
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button></form>
+      <div class="tools">${planning ? tiny("Project setup") : goalButton()}
+      <span class="hint">$…$ for math · Shift + Enter for a new line</span>
+      <span>${esc(D.model)} · ${esc(D.effort)}</span></div>`;
   }
   const current = state.meta.skills.find((s) => s.id === focus);
   const intro =
-    !messages.length && !demo
-      ? `<div class="welcome">${tiny("Tutor")}
-    <p>${busy ? "Looking over your course…" : "Ready when you are."}</p>
-    ${busy ? "" : btn("start", "Ask for a starting point")}</div>`
+    !messages.length && !demo && !busy
+      ? `<div class="welcome">${btn("start", "Start conversation")}</div>`
       : "";
-  return `<div class="column dialogue">
-      ${tiny((demo ? "Guided example" : "Study session") + "   /   " + date(state.today))}
-      <h1>${esc(state.meta.title)}</h1>
-      <div aria-live="polite" class="thread">${intro}${transcript}</div>
-      <div class="actions">${composer}</div>
-    </div><aside>
-      ${side(
-        "Course goal",
-        `<p>${esc(state.meta.goal)}</p>` +
-          (demo
-            ? ""
-            : tiny("Current focus") +
-              `<p>${esc(current.label)}</p>` +
-              goalButton()),
-      )}
-      ${side("Mastery", total() + btn("progress", "See skills and evidence →", "link"))}
-      ${side(
-        "Textbook",
-        `<h3>${esc(state.chapters.find((c) => c.id === current.chapter).title)}</h3>
-        <div id="bookState">${bookInfo()}</div>` +
-          btn("book", "Open book →", "link"),
-      )}
-      ${
-        demo
-          ? side(
-              "Offline example",
-              "<p>This conversation is scripted. Start a local study session to talk to Codex.</p>",
-            )
-          : side(
-              "Session",
-              `<p>${esc(D.model)} · ${esc(D.effort)}</p>` +
-                btn("reset", "New conversation", "link"),
-            )
-      }
-    </aside>`;
+  const area = areas().find((a) => a.criteria.includes(focus));
+  const menu = planning
+    ? ""
+    : `<details class="menu"><summary>Session</summary>
+    <aside>${side("Current focus", `<h3>${esc(area.name)}</h3>${current.area ? `<p>${esc(current.label)}</p>` : ""}`)}
+      ${side("Mastery", total() + btn("progress", "View skill map", "link"))}
+      ${side("Textbook", `<div id="bookState">${bookInfo()}</div>` + btn("book", "Open book", "link"))}
+      ${demo ? "<p>Scripted example</p>" : btn("reset", "New conversation")}
+    </aside></details>`;
+  return `<div class="dialogue column">
+      <div class="context"><div><h1>${esc(state.meta.title)}</h1>
+      <div class="sub">${planning ? "Build your skill map" : esc(area.name)}</div></div>${menu}</div>
+      <div class="thread" aria-live="polite">${intro}${transcript}${planning ? proposal() : ""}
+        ${busy ? '<div class="thinking" role="status">Thinking…</div>' : ""}</div>
+      <div class="actions">${composer}</div></div>`;
 }
 
 function bookPage() {
@@ -199,54 +220,64 @@ function bookPage() {
 function mastery() {
   const m = state.mastery;
   const stages = {
-    practice: "Reach each skill target to unlock the mixed assessment.",
+    practice: "Meet every criterion to unlock the mixed assessment.",
     final:
-      "Mixed assessment · " + m.remaining.length + " skills left to check.",
+      "Mixed assessment · " + m.remaining.length + " criteria left to check.",
     integration: "One final problem combining your skills remains.",
     complete: "Mixed assessment complete.",
   };
   const archived = state.meta.skills.filter((s) => s.archived);
   const history = (state.updates || []).slice().reverse();
-  const rows = state.meta.skills
-    .filter((s) => !s.archived)
-    .map((s) => {
-      const p = state.stats[s.id];
-      const prior = state.prior?.scores?.[s.id];
-      const evidence = p.checks
-        .slice()
-        .reverse()
-        .map(
-          (e) => `<div class="check">
+  const criterion = (s) => {
+    const p = state.stats[s.id];
+    const prior = state.prior?.scores?.[s.id];
+    const evidence = p.checks
+      .slice()
+      .reverse()
+      .map(
+        (e) => `<div class="check">
       ${tiny(date(e.date) + " / " + e.outcome + " / " + e.earned + " of 5")}
       <b>${esc(e.task)}</b><p>${esc(e.evidence)}</p>
       ${e.recall ? "<small>Unaided recall</small>" : ""}</div>`,
-        )
-        .join("");
-      return `<details class="row" ${s.id === focus ? "open" : ""}>
+      )
+      .join("");
+    return `<details class="row" ${s.id === focus ? "open" : ""}>
       <summary><span>${esc(s.label)}</span><strong>${p.level}/5</strong></summary>
       <div class="inner">
         <progress max="5" value="${p.level}" aria-label="${esc(s.label)}"></progress>
-        <p>${esc(p.status)} · Goal ${p.target}/5${p.ready ? " reached" : ""}</p>
+        <p>${esc(p.status)} · Target ${p.target}/5${p.ready ? " reached" : ""}</p>
         ${prior ? `<p><b>Prior diagnostic · ${prior.level}/5</b><br>${esc(prior.evidence)}</p>` : ""}
         ${p.due ? `<p class="quiet">Review ${date(p.due)}${p.review ? " (due)" : ""}</p>` : ""}
         ${!p.ready && p.checks.length ? `<p class="quiet">${p.demonstrations} distinct demonstrations · ${p.recalled ? "Recall recorded" : "Still need unaided recall"}</p>` : ""}
         ${demo ? "" : btn("focus/" + s.id, "Discuss this topic")}
         ${evidence || '<p class="quiet">No checks yet.</p>'}
       </div></details>`;
+  };
+  const rows = areas()
+    .map((a) => {
+      const members = a.criteria.map((id) =>
+        state.meta.skills.find((s) => s.id === id),
+      );
+      if (!members[0].area && members.length === 1)
+        return criterion(members[0]);
+      return `<details class="area" ${a.criteria.includes(focus) ? "open" : ""}>
+      <summary><span>${esc(a.name)}<small>${a.met} of ${members.length} criteria met${a.criteria.includes(focus) ? " · Current focus" : ""}</small></span>
+      <strong>${a.ready ? "At target" : a.level ? a.level + "/5" : members.some((s) => state.stats[s.id].checks.length) ? "In progress" : "Unassessed"}</strong></summary>
+      <div class="criteria">${members.map(criterion).join("")}</div></details>`;
     })
     .join("");
   const latest = history.length
     ? `<details class="goal-log">
-    <summary>Recent goal changes</summary>
+    <summary>Recent skill changes</summary>
     ${history.map((item) => goalChanges(item.changes, date(item.date))).join("")}</details>`
     : "";
   const inactive = archived.length
     ? `<details class="goal-log">
-    <summary>Archived goals (${archived.length})</summary>
+    <summary>Archived criteria (${archived.length})</summary>
     ${archived.map((s) => `<p>${esc(s.label)}</p>`).join("")}
-    <p>Ask your tutor to restore a goal and its evidence.</p></details>`
+    <p>Ask your tutor to restore a criterion and its evidence.</p></details>`
     : "";
-  return `<div class="column">${tiny("Mastery goals")}<h1>${esc(state.meta.title)}</h1>
+  return `<div class="column">${tiny("Skill map")}<h1>${esc(state.meta.title)}</h1>
     ${
       demo
         ? ""
@@ -258,7 +289,7 @@ function mastery() {
     <aside>${side("Course progress", total() + `<p>${stages[m.stage]}</p>`)}
     ${side(
       "How points work",
-      "<p>Your tutor explains each score change. An increase needs two distinct demonstrations, including one unaided recall. A missed review can lower a score.</p>" +
+      "<p>Each criterion earns points. A skill is at target when every criterion meets its target. Its level is the lowest of those scores. An increase needs two distinct demonstrations, including one unaided recall. A missed review can lower a score.</p>" +
         m.rubric
           .map((v, i) => `<p class="outline"><b>${i}</b>${esc(v)}</p>`)
           .join(""),
@@ -269,7 +300,9 @@ function mastery() {
 function paint() {
   document.title = state.meta.title + " · Folio";
   $("mode").textContent = demo ? "Offline example" : "Local · Codex";
-  $("tabs").innerHTML = ["study", "book", "progress"]
+  $("tabs").innerHTML = (
+    state.meta.planning ? ["study"] : ["study", "book", "progress"]
+  )
     .map((v) =>
       btn(
         v,
@@ -280,8 +313,28 @@ function paint() {
     .join("");
   $("app").className = view;
   $("app").innerHTML = { study, book: bookPage, progress: mastery }[view]();
-  if ($("draft")) $("draft").readOnly = busy;
+  if (view === "study" && !demo) {
+    $("draft").readOnly = busy;
+    resizeDraft($("draft"));
+  }
   document.body.classList.toggle("busy", busy);
+}
+
+function resizeDraft(el) {
+  if (!el.style) return;
+  el.style.height = "auto";
+  el.style.height = el.scrollHeight + "px";
+}
+
+function showLatest() {
+  if (view !== "study") return;
+  const thread = document.querySelector?.(".thread");
+  if (!thread) return;
+  const last =
+    thread.querySelector(".plan") ||
+    [...thread.querySelectorAll(".message")].at(-1);
+  if (last)
+    thread.scrollTop = Math.min(last.offsetTop - 16, thread.scrollHeight);
 }
 
 async function send(action, params = {}) {
@@ -324,34 +377,36 @@ function monitor() {
 
 async function request(action, params = {}) {
   busy = true;
-  if (action === "goals") view = "study";
+  if (["goals", "focus"].includes(action)) view = "study";
   $("notice").textContent =
-    action === "start"
-      ? "Starting your Codex session…"
-      : action === "goals"
-        ? "Your tutor is reviewing the goals…"
-        : ["turn", "focus"].includes(action)
-          ? "Codex is thinking…"
-          : "Updating…";
+    view === "study"
+      ? ""
+      : action === "start"
+        ? "Starting your Codex session…"
+        : action === "goals"
+          ? "Your tutor is reviewing the goals…"
+          : ["turn", "focus"].includes(action)
+            ? "Codex is thinking…"
+            : "Updating…";
   if (action === "turn") {
     messages = messages.concat([["You", "<p>" + esc(draft) + "</p>"]]);
     draft = "";
   }
   paint();
-  if (action === "turn") $("composer").scrollIntoView({ block: "nearest" });
+  if (view === "study") showLatest();
   try {
     const result = await send(action, params);
-    ({ state, version, focus, messages, book } = result);
+    ({ state, version, focus, messages, book, plan } = result);
     D.model = result.model;
     preview = false;
     const changes = messages.at(-1)?.[2];
     $("notice").textContent =
       ["turn", "goals", "focus"].includes(action) && changes?.length
-        ? "Goals updated · See Progress for details"
+        ? "Skill map updated · See Progress for details"
         : "";
     if (action === "goals" || (action === "turn" && changes?.length))
       view = "study";
-    if (action === "turn" || action === "reset") draft = "";
+    if (["turn", "reset", "approve"].includes(action)) draft = "";
     if (action === "focus" || action === "reset") view = "study";
   } catch (e) {
     if (action === "turn") {
@@ -363,13 +418,13 @@ async function request(action, params = {}) {
     busy = false;
     paint();
     monitor();
-    if ($("draft")) {
+    showLatest();
+    if (view === "study" && !demo) {
       $("draft").focus({ preventScroll: true });
-      if (messages.length > 1)
-        $("composer").scrollIntoView({ block: "nearest" });
     }
   }
-  if (action === "reset" && !messages.length) return request("start");
+  if (["reset", "approve"].includes(action) && !messages.length)
+    return request("start");
 }
 
 function act(action) {
@@ -378,6 +433,7 @@ function act(action) {
     view = action;
     paint();
     window.scrollTo(0, 0);
+    showLatest();
     return;
   }
   if (busy) return;
@@ -390,6 +446,7 @@ function act(action) {
       answered = true;
     }
     paint();
+    showLatest();
     return;
   }
   if (action === "toggle") {
@@ -403,7 +460,13 @@ function act(action) {
     return draft.trim() && request("turn", { text: draft });
   return request(action);
 }
+function closeMenu(e) {
+  const menu = document.querySelector?.(".menu[open]");
+  if (menu && (e.key === "Escape" || !menu.contains(e.target)))
+    menu.open = false;
+}
 document.addEventListener("click", (e) => {
+  closeMenu(e);
   const button = e.target.closest("button[data-do]");
   if (button) act(button.dataset.do);
 });
@@ -412,9 +475,14 @@ document.addEventListener("submit", (e) => {
   act("send");
 });
 document.addEventListener("input", (e) => {
-  if (e.target.id === "draft") draft = e.target.value;
+  if (e.target.id === "draft") {
+    draft = e.target.value;
+    resizeDraft(e.target);
+    $("send").disabled = busy || !draft.trim();
+  }
 });
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeMenu(e);
   if (
     e.target.id === "draft" &&
     e.key === "Enter" &&
@@ -426,5 +494,6 @@ document.addEventListener("keydown", (e) => {
   }
 });
 paint();
+showLatest();
 monitor();
 if (!demo && !messages.length) request("start");

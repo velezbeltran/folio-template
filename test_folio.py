@@ -21,7 +21,7 @@ def reply(task="Example", **changes):
 
 
 def change(action, key="normal", **kwargs):
-    return {**dict(action=action, id=key, label="", chapter="", target=0, points=0,
+    return {**dict(action=action, id=key, area="", label="", chapter="", target=0, points=0,
                    needs=[], reason="The comparison clarifies the main idea."), **kwargs}
 
 
@@ -96,6 +96,65 @@ class CourseTests(unittest.TestCase):
         self.addCleanup(p.stop)
         self.folder = f.new_course("calc", source="least-squares")
         self.c = f.Course("calc")
+
+    def test_plan_discuss_approve_then_diagnose(self):
+        f.new_course("music")
+        c = f.Course("music")
+        s = f.Session(c)
+        def run(action, **options):
+            return s.run(dict(action=action, version=s.generation, **options))
+        a = dict(id="rhythm", area="Sight reading", label="Clap a new rhythm", target=4, needs=[])
+        b = dict(id="melody", area="Sight reading", label="Play an unfamiliar tune", target=5, needs=["rhythm"])
+        with patch.object(s.tutor, "ask", side_effect=[
+                dict(reply="Does this cover your aim?", criteria=[a]),
+                dict(reply="What about this?", criteria=[a, b]),
+                reply(outcome="discussion", focus="rhythm", skill="rhythm")]) as ask:
+            self.assertEqual(len(run("start")["plan"]), 1)
+            self.assertEqual(len(run("turn", text="Include melody.")["plan"]), 2)
+            self.assertTrue(f.Course("music").meta["planning"])
+            result = run("approve")
+            self.assertFalse(result["messages"])
+            self.assertEqual(result["focus"], "rhythm")
+            run("start")
+            self.assertTrue(ask.call_args.args[0]["new_project"])
+        course = f.Course("music")
+        self.assertFalse(course.events)
+        self.assertNotIn("planning", course.meta)
+        self.assertEqual(course.skills["melody"]["target"], 5)
+        self.assertEqual(course.snapshot()["areas"][0]["criteria"], ["rhythm", "melody"])
+
+    def test_invalid_map_preserves_config(self):
+        f.new_course("science")
+        s = f.Session(f.Course("science"))
+        item = dict(id="model", area="Modelling", label="Select a model", target=4, needs=["model"])
+        original = s.c.config.read_bytes()
+        with patch.object(s.tutor, "ask", return_value=dict(reply="Here", criteria=[item])):
+            with self.assertRaisesRegex(ValueError, "Cyclic"):
+                s.run(dict(action="start", version=s.generation))
+        self.assertEqual(original, s.c.config.read_bytes())
+        self.assertIsNone(s.proposal)
+
+    def test_existing_course_groups_survive_update(self):
+        (self.folder / "skill-map.json").write_text(f.encode({"Projection": ["normal", "fitted"]}))
+        c = f.Course("calc")
+        c.record(reply("A", recall=True))
+        c.record(reply("B", goal_updates=[change("score", points=4)]))
+        area = c.snapshot()["areas"][0]
+        self.assertEqual((area["met"], area["level"], area["ready"]), (1, 0, False))
+        c.record(reply(outcome="discussion", goal_updates=[
+            change("revise", area="Geometric reasoning", label="Justify orthogonality", chapter="projection", target=5)]))
+        again = f.Course("calc")
+        self.assertEqual(again.snapshot()["areas"][0]["name"], "Geometric reasoning")
+        self.assertEqual(again.brief("normal")["areas"][0]["level"], 4)
+        self.assertEqual(len(again.snapshot()["stats"]["normal"]["checks"]), 2)
+        self.assertFalse(again.snapshot()["areas"][0]["ready"])
+        self.assertEqual(f.Session(again).tutor.course, again.root)
+
+    def test_latex_delimiters(self):
+        rendered = f.render(r"Compare \(x^2\) and $x^2$." + "\n\n" + r"\[\int_0^1 x\,dx\]")
+        self.assertEqual(rendered.count("<msup>"), 2)
+        self.assertIn('display="block"', rendered)
+
 
     def test_new_course(self):
         f.new_course("math", title="Theory & practice")

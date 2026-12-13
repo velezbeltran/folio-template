@@ -31,6 +31,10 @@ for line in sys.stdin:
         assert data["model"] == "gpt-6.3-astra"
         editor = data["developerInstructions"].startswith("You are the textbook editor.")
         assert "Arnold" in data["developerInstructions"] and "Williams" in data["developerInstructions"]
+        if not editor:
+            from pathlib import Path
+            assert (Path(data["cwd"]) / "course.json").is_file()
+            assert "Socratic dialogue" in data["developerInstructions"]
         send(id=message["id"], result={"thread": {"id": thread}, "model": data["model"]})
     elif method == "turn/start":
         assert data["threadId"] == thread and data["effort"] == "high"
@@ -51,11 +55,11 @@ for line in sys.stdin:
             assert data["outputSchema"]["properties"]["goal_updates"]["items"]["additionalProperties"] is False
             if context.get("review_goals"):
                 assert "checks_by_goal" in context
-                answer["goal_updates"] = [dict(action="add", id="contrast", label="Compare two fits",
+                answer["goal_updates"] = [dict(action="add", area="", id="contrast", label="Compare two fits",
                     chapter="projection", needs=["normal"], points=0, target=4,
                     reason="A direct comparison will test the geometric argument.")]
             elif turns == 3:
-                answer["goal_updates"] = [dict(action="revise", id="kernel", label="Explain coefficient ambiguity",
+                answer["goal_updates"] = [dict(action="revise", area="", id="kernel", label="Explain coefficient ambiguity",
                     chapter="coefficients", needs=["normal"], points=0, target=5,
                     reason="Teach the distinction using two different solutions.")]
         assert set(data["outputSchema"]["required"]) == set(answer)

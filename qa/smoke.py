@@ -134,7 +134,7 @@ def main():
         sys.exit("Run this optional test on macOS, Linux or WSL.")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        for name in ("folio.py", "ui.html", "style.css", "app.js", "BOOK_GUIDE.md", "textbook.py", "codex_session.py", "mastery.py", "goals.py", "editor.py"):
+        for name in ("folio.py", "ui.html", "style.css", "app.js", "TUTOR.md", "BOOK_GUIDE.md", "textbook.py", "codex_session.py", "mastery.py", "goals.py", "editor.py"):
             shutil.copyfile(SRC / name, root / name)
         shutil.copytree(SRC / "print", root / "print")
         shutil.copytree(SRC / "templates/least-squares", root / "templates/least-squares")

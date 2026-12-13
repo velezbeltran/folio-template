@@ -31,7 +31,7 @@ async function main() {
   assert.match(demo.content(), /iframe.*least-squares\.pdf/);
   assert.equal(fs.readFileSync("dist/demo/least-squares.pdf").subarray(0, 4).toString(), "%PDF");
   demo.act("progress");
-  assert.match(demo.content(), /2 of 4 goals reached/);
+  assert.match(demo.content(), /2 of 4 criteria met/);
   assert.match(demo.content(), /<strong>8<\/strong> \/ 20/);
 
   Object.assign(data, {mode: "live", version: "1", messages: []});
@@ -58,15 +58,15 @@ async function main() {
   assert.match(live.content(), /Previous attempt/);
   await live.act("focus/fitted");
   assert.equal(calls[2].skill, "fitted");
-  assert.match(live.content(), /Update goals/);
+  assert.match(live.content(), /Review skills/);
   live.act("progress");
-  assert.match(live.content(), /Update goals/);
+  assert.match(live.content(), /Review skills/);
   await live.act("goals");
   assert.equal(calls[3].action, "goals");
-  assert.match(live.content(), /Goals updated/);
+  assert.match(live.content(), /Skill map updated/);
   assert.match(live.content(), /Relate &lt;two&gt; examples/);
   live.act("progress");
-  assert.match(live.content(), /Recent goal changes/);
+  assert.match(live.content(), /Recent skill changes/);
   assert.match(live.content(), /Check uniqueness/);
   console.log("PASS offline choices, PDF, progress, live opening and topic changes");
 }

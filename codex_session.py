@@ -37,9 +37,10 @@ def schema(fields):
 
 
 class Codex:
-    def __init__(self, instructions, model=MODEL, effort=EFFORT):
+    def __init__(self, instructions, model=MODEL, effort=EFFORT, *, course=None):
         self.instructions, self.model, self.effort = instructions, model, effort
         self.requested = model
+        self.course = course
         self.proc = self.thread = self.directory = None
         self.serial = 0
 
@@ -91,7 +92,7 @@ class Codex:
             if event is None:
                 raise ValueError("Codex stopped. Check that codex app-server --stdio can run and you are signed in.")
             if "id" in event and "method" in event:
-                # Never consent to a tool request from a generated turn.
+                # Built-in read-only tools run inside Codex. No approval escalation via chat.
                 self._send(id=event["id"], error={"code": -32601, "message": "Unavailable in Folio"})
                 continue
             if event.get("id") == self.serial:
@@ -116,8 +117,11 @@ class Codex:
                 return json.loads(output)
 
     def start(self):
-        self.directory = tempfile.TemporaryDirectory(prefix="folio-")
-        wd = str(Path(self.directory.name).resolve())
+        if self.course is not None:
+            wd = str(self.course.resolve())
+        else:
+            self.directory = tempfile.TemporaryDirectory(prefix="folio-")
+            wd = str(Path(self.directory.name).resolve())
         self.events = Queue()
         self.proc = subprocess.Popen(
             [os.environ.get("FOLIO_CODEX") or "codex", "app-server", "--stdio"], cwd=wd,

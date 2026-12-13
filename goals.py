@@ -12,6 +12,7 @@ UPDATES = {
         "properties": {
             "action": {"type": "string", "enum": ["course", "add", "revise", "archive", "restore", "score"]},
             "id": {"type": "string"},
+            "area": {"type": "string"},
             "label": {"type": "string"},
             "chapter": {"type": "string"},
             "needs": {"type": "array", "items": {"type": "string"}},
@@ -19,7 +20,7 @@ UPDATES = {
             "points": {"type": "integer"},
             "reason": {"type": "string"},
         },
-        "required": ["action", "id", "label", "chapter", "needs", "target", "points", "reason"],
+        "required": ["action", "id", "area", "label", "chapter", "needs", "target", "points", "reason"],
         "additionalProperties": False,
     },
 }
@@ -39,9 +40,12 @@ language. Do not claim it has been saved. Folio appends confirmation and the exa
 only after persistence. Give a specific one-sentence reason per update. No generic praise.
 All fields are required. Use "", 0 and [] for unused fields.
 - course: label is the revised course objective. Change the overall direction only on request.
-- add: give a new lowercase hyphenated id, a testable label, an existing chapter ID,
+- add: give a new lowercase hyphenated id, an area (broad transferable skill), a label
+  (one observable criterion for mastery of that skill), an existing chapter ID,
   prerequisite IDs in needs (possibly []), and target 4 or 5. New skills start unassessed.
+  Reuse an area's exact name to add a criterion to it. A new name creates a new skill.
 - revise: same fields as add, retaining the existing ID and the same underlying ability.
+  To rename a broad skill revise all of its criteria together. Keep area unchanged otherwise.
   Preserve prerequisites, chapter and target unless deliberately changing them.
   If the ability is different, use a new ID. Never transfer evidence between abilities.
 - archive or restore: supply the ID. Archive only on request. Revisit dependent goals
@@ -102,14 +106,19 @@ def plan(course, event, updates, today, validate):
             check(isinstance(chapter, str) and chapter in course.titles, "Use an existing book chapter.")
             check(type(target) is int and target in (4, 5), "Target must be 4 or 5.")
             new = dict(old or {}, id=key, label=label, chapter=chapter, needs=needs, target=target)
+            area = item["area"] or (old or {}).get("area")
+            if area:
+                new["area"] = clean(area, "skill name", 140)
             if old is None:
                 meta["skills"].append(new)
-                title, before, after = "Added goal", "", f"{label} · target {target}/5"
+                title, before, after = "Added goal", "", (f"{area} · " if area else "") + f"{label} · target {target}/5"
             else:
                 meta["skills"][meta["skills"].index(old)] = new
                 title = "Revised goal"
                 def describe(s):
                     parts = [s["label"], f"target {s.get('target', default)}/5"]
+                    if s.get("area"):
+                        parts.insert(0, s["area"])
                     if old["chapter"] != chapter:
                         parts.append(course.titles[s["chapter"]])
                     if old["needs"] != needs:

@@ -1,12 +1,12 @@
 # Folio
 
-Folio is a single-learner study app. Your signed-in Codex CLI runs a conversation and a separate textbook editor. The Study view starts with a suggestion. You can redirect the conversation, ask for a proof or choose any skill from Progress. Book opens a PDF typeset from the local LaTeX manuscript.
+Folio is a single-learner study app. Your signed-in Codex CLI runs a conversation and a separate textbook editor. Study follows the [tutor guide](TUTOR.md). A new learner starts with a short diagnostic. A returning learner gets a suggestion based on the latest handoff. You can redirect the conversation, ask for a proof or choose any skill from Progress. Book opens a PDF typeset from the local LaTeX manuscript.
 
 GitHub Pages serves only **Coming soon** from `docs/`. The public repository contains the reusable app and fictional examples. Keep personal courses outside this repository or in its ignored `courses/` directory. Never put a course, PDF or walkthrough in `docs/`.
 
 ## Start locally
 
-Use Python 3.10+, Pandoc 3, a current Codex CLI with `app-server --stdio` and pdfLaTeX. A full TeX Live or MacTeX installation includes the required fonts and packages. Check `codex login status` and run `codex login` if needed.
+Use Python 3.10+, Pandoc 3, a current Codex CLI with `app-server --stdio` and pdfLaTeX. Install the TeX Live lm-math package for Latin Modern Math in chat. Folio embeds latinmodern-math.otf from TeX Live locally using kpsewhich. When unavailable, the browser uses an installed math font. Check `codex login status` and run `codex login` if needed.
 
 ```sh
 python3 folio.py study least-squares --open
@@ -16,7 +16,7 @@ On first use this copies a fictional subject into `courses/least-squares/` with 
 
 In automatic mode Folio checks the Codex model list, prefers `gpt-6.3-astra` with high reasoning and otherwise uses the advertised default or first available model supporting the requested effort. The session shows the selected model. Set `FOLIO_CODEX` to an absolute CLI path to use a specific installation. If Codex rejects the model, choose an available ID in Codex and pass `--model ID`. Set `--effort high` to choose reasoning effort. The environment variables `FOLIO_MODEL` and `FOLIO_EFFORT` provide persistent defaults. Both tutor and editor use those settings.
 
-The server runs on your computer. Messages, relevant chapters, summaries and evidence go to Codex for inference under your account and can consume usage. No API key is stored in this project. The app requests ephemeral, read-only threads with approvals disabled. It keeps the chat in memory and saves compact assessments, insights and a handoff in `history.jsonl`. New conversation clears the visible chat and resumes from the latest handoff. It keeps scores and book changes.
+The server runs on your computer. Messages, relevant chapters, summaries and evidence go to Codex for inference under your account and can consume usage. No API key is stored in this project. The tutor starts in the personal course folder. It can read chapters and references and use available read-only Codex tools to check calculations. Material it inspects may be included in model context. The editor runs in a temporary directory. Both threads are ephemeral, with write access and approvals disabled. It keeps the chat in memory and saves compact assessments, insights and a handoff in `history.jsonl`. New conversation clears the visible chat and resumes from the latest handoff. It keeps scores and book changes.
 
 ## Make your own course
 
@@ -29,7 +29,11 @@ python3 folio.py check my-course
 python3 folio.py study my-course --open
 ```
 
-Edit `course.json` to set a goal, outline, skill IDs, prerequisite lists and chapter labels. Define notation in `conventions.tex`. Add numbered LaTeX files under `book/`. Begin each file with `\chapter{Title}\label{chapter-id}` and give each section a stable label. Older section-based chapters are promoted automatically in memory. See the [book guidelines](BOOK_GUIDE.md) for the writing and proof standards. Back up the entire personal directory, including hidden revision files.
+On first opening a blank course, describe your intended use and refine the proposed map in chat. **Accept map and begin** saves the criteria, prerequisite links and targets, then starts placement. Planning earns no points. Until acceptance the proposal lives in the running session. Templates already have a map.
+
+Each broad skill has one or more observable criteria. Each entry in the `skills` array in `course.json` stores an `area` (the broad skill), a `label` (one criterion), an ID, prerequisites and a chapter label. Entries without an area stand alone. For an existing course you can supply initial groupings in an optional `skill-map.json` such as `{"Interpreting a model": ["normal","fitted"]}`. Existing area fields take precedence. Progress shows each skill with its criteria and evidence. A skill meets its target when every criterion meets its own target. Its displayed level is the lowest of those scores. Points count individual criteria.
+
+Blank courses start with a single chapter. To expand the manuscript, add chapters and assign criteria to them in `course.json`. Define notation in `conventions.tex`. Add numbered LaTeX files under `book/`. Begin each file with `\chapter{Title}\label{chapter-id}` and give each section a stable label. Older section-based chapters are promoted automatically in memory. See the [book guidelines](BOOK_GUIDE.md) for the writing and proof standards. Back up the entire personal directory, including hidden revision files.
 
 For a previous conversation, add an optional `prior.json` in the personal course. Use the current skill IDs and explain the reasoning behind each provisional rating. For example,
 
@@ -53,17 +57,17 @@ Use `--edit-every 8` for a longer interval or `--edit-every 0` for manual update
 
 ## Updating goals
 
-Use **Update goals** on Study or Progress to ask the tutor to review the whole plan. You can also type a specific request in chat, such as “Add a goal about interpreting residuals” or “Raise my target for projections to 5.” The tutor can initiate a change when your work reveals a persistent gap or demonstrates a new level. There is no schedule for goal changes.
+Use **Review skills** on Study or Progress to ask the tutor to review the whole plan. You can also type a specific request in chat, such as “Add a goal about interpreting residuals” or “Raise my target for projections to 5.” The tutor can initiate a change when your work reveals a persistent gap or demonstrates a new level. There is no schedule for goal changes.
 
-The tutor explains its decision in chat. A confirmation under the reply shows each saved change and its reason. Progress updates immediately and retains the last 20 sets of changes under **Recent goal changes**. If the plan still fits, the tutor can leave it unchanged. Ask the tutor to archive or restore a goal to keep its evidence.
+The tutor explains its decision in chat. A confirmation under the reply shows each saved change and its reason. Progress updates immediately and retains the last 20 sets of changes under **Recent skill changes**. If the plan still fits, the tutor can leave it unchanged. Ask the tutor to archive or restore a goal to keep its evidence.
 
-The app stores the course objective, active and archived skills, targets and prerequisites in `course.json`. It saves decisions and observed work in `history.jsonl`. A new observation alone cannot change a score. Python checks the tutor's explicit decisions against the evidence rules below. Older records keep the scoring method that applied when they were saved. The book editor has its own schedule. Clicking **Update goals** neither earns credit nor advances that schedule.
+The app stores the course objective, active and archived skills, targets and prerequisites in `course.json`. It saves decisions and observed work in `history.jsonl`. A new observation alone cannot change a score. Python checks the tutor's explicit decisions against the evidence rules below. Older records keep the scoring method that applied when they were saved. The book editor has its own schedule. Clicking **Review skills** neither earns credit nor advances that schedule.
 
 ## Mastery
 
-Folio adapts the [Socratic Tutor rubric](https://github.com/janestreet/agent_skills/blob/master/socratic-tutor/SKILL.md). Each skill carries 0–5 points. Levels are unassessed, recognition, following an argument, solving with help, solving independently, and teaching with edge cases.
+Folio adapts the [Socratic Tutor rubric](https://github.com/janestreet/agent_skills/blob/master/socratic-tutor/SKILL.md). Each criterion carries 0–5 points. Levels are unassessed, recognition, following an argument, solving with help, solving independently, and teaching with edge cases.
 
-Two distinct demonstrations are required, including unaided recall. Help caps a demonstration at 3. Level 4 needs two independent demonstrations. Level 5 also requires teaching and handling an edge case. Discussion earns no points. A missed review can lower the score. The review intervals progress through 1, 7, 30 and 90 days. The default target is 4, configurable to 5 globally or per skill. After all goals, a fresh check of each skill and one integrated problem complete the assessment.
+Two distinct demonstrations are required, including unaided recall. Help caps a demonstration at 3. Level 4 needs two independent demonstrations. Level 5 also requires teaching and handling an edge case. Discussion earns no points. A missed review can lower the score. The review intervals progress through 1, 7, 30 and 90 days. The default target is 4, configurable to 5 globally or per skill. After all targets are met, a fresh check of each criterion and one integrated problem complete the assessment.
 
 ## Development
 
