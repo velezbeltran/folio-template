@@ -1,84 +1,62 @@
 # Folio
 
-Study one question at a time, revise a textbook as you learn, and resume from evidence of your last attempt. Folio runs locally. Its course files are Markdown and JSON.
+Folio is a single-learner study app. Your signed-in Codex CLI runs a conversation and a separate textbook editor. The Study view starts with a suggestion. You can redirect the conversation, ask for a proof or choose any skill from Progress. Book opens a PDF typeset from the local LaTeX manuscript.
 
-## Try the example locally
+GitHub Pages serves only **Coming soon** from `docs/`. The public repository contains the reusable app and fictional examples. Keep personal courses outside this repository or in its ignored `courses/` directory. Never put a course, PDF or walkthrough in `docs/`.
 
-With Python 3.10+ and Pandoc 3 installed, run `python3 folio.py demo` and open `dist/demo/index.html` in a browser. This works offline without a Codex account.
+## Start locally
 
-The example follows a fictional learner through a least-squares problem. Try **Give a full solution** or **Ask for a hint**, review the proposed chapter change, then return six weeks later. **Progress** shows what each choice records. The walkthrough uses scripted replies and resets when you reload.
-
-## Start a local session
-
-Use **Use this template** on GitHub to make your own repository, or clone this project to edit it.
+Use Python 3.10+, Pandoc 3, a current Codex CLI with `app-server --stdio` and pdfLaTeX. A full TeX Live or MacTeX installation includes the required fonts and packages. Check `codex login status` and run `codex login` if needed.
 
 ```sh
-git clone https://github.com/velezbeltran/folio-template.git
-cd folio-template
-python3 folio.py study
+python3 folio.py study least-squares --open
 ```
 
-You need [Python 3.10 or newer](https://www.python.org/downloads/), [Pandoc 3](https://pandoc.org/installing.html) and a signed-in [Codex CLI](https://developers.openai.com/codex/cli/). Run `codex login` if needed. Folio uses the Python standard library.
+On first use this copies a fictional subject into `courses/least-squares/` with an empty history. A Spanish example is also available. Use one tab at the random loopback URL printed by the command. Stop with Control+C before editing the same files by hand. Restart to load those edits. Earlier Markdown courses are converted alongside their originals on first study. Subsequent edits use the LaTeX sources.
 
-Open the private address printed by the command in one browser tab. Choose **Ask the first question**. Write inline math as `$X^\\top X$` and display math between `$$` delimiters. Use **Progress** to change skills. Choose **Propose a chapter edit** to compare both versions and inspect the Markdown diff. Only **Accept edit** writes the chapter. Stop the server with Ctrl+C before editing course files elsewhere.
+The default model is `gpt-6.3-astra` with high reasoning. Availability depends on the account. If Codex rejects the model, choose an available ID in Codex and pass `--model ID`. Set `--effort high` to choose reasoning effort. The environment variables `FOLIO_MODEL` and `FOLIO_EFFORT` provide persistent defaults. Both tutor and editor use those settings.
 
-On first use, `study` copies the [least-squares template](templates/least-squares) to `courses/least-squares/` with an empty history. Later sessions reuse that copy. Run `python3 folio.py study spanish` for the second example.
+The server runs on your computer. Messages, relevant chapters, summaries and evidence go to Codex for inference under your account and can consume usage. No API key is stored in this project. The app requests ephemeral, read-only threads with approvals disabled. It keeps the chat in memory and saves compact assessments, insights and a handoff in `history.jsonl`. New conversation clears the visible chat and resumes from the latest handoff. It keeps scores and book changes.
 
-## Make a subject
+## Make your own course
+
+To keep your personal data in a separate folder, set `FOLIO_COURSES` to its absolute path for every command.
 
 ```sh
-python3 folio.py new probability --title "Probability" --goal "Derive Bayes' rule and use it on new examples."
-python3 folio.py check probability
-python3 folio.py study probability
+export FOLIO_COURSES="$HOME/folio-study"
+python3 folio.py new my-course --title "My subject" --goal "Explain the main idea and apply it to a new problem."
+python3 folio.py check my-course
+python3 folio.py study my-course --open
 ```
 
-This creates a small outline, two starter skills, a first chapter and an empty log. Edit the goal and skills before you study. To start from an existing subject instead, run `python3 folio.py new regression --from least-squares`. Existing courses are never replaced.
+Edit `course.json` to set a goal, outline, skill IDs, prerequisite lists and chapter labels. Define notation in `conventions.tex`. Add numbered LaTeX files under `book/`. Give each section a stable label. See the [book guidelines](BOOK_GUIDE.md) for the writing and proof standards. Back up the entire personal directory, including hidden revision files.
 
-You can also open the project in Codex and ask it to expand the first module using [AGENTS.md](AGENTS.md). For a later session, try “Resume probability. I have twenty minutes. Explain where we left off and ask one question.”
+For a previous conversation, add an optional `prior.json` in the personal course. Use the current skill IDs and explain the reasoning behind each provisional rating. For example,
 
-| File inside a course | What to edit |
-| --- | --- |
-| `course.json` | Goal, module outline, skills and prerequisites |
-| `conventions.md` | Symbols, terminology and language conventions |
-| `book/*.md` | Chapters in filename order. Give each heading a stable ID such as `# Projection {#projection}`. Link with `[see the proof](#projection)`. |
-| `history.jsonl` | Dated assessments, evidence and a short note for the next session |
-
-## Save and resume
-
-Folio keeps real courses under `courses/` and private exports under `dist/`. Git ignores both. **Back up your course folder separately** if you want to move to another computer. Copy the entire folder, including the log, into the new installation. GitHub receives no automatic updates from the app.
-
-Each turn uses a fresh `codex exec` process and sends selected material to the configured model service. This includes the active chapter, conventions, goal, selected skill, prerequisites, recent evidence and recent turns. Codex account usage and configuration apply. Keep the session URL private. Use one writer at a time. The browser chat and pending edits are temporary. **Start fresh** clears the conversation and preserves recorded evidence.
-
-Discussion carries no grade. Independent answers on separate dates advance the review interval through 1, 7, 30 and 90 days. Help or a miss resets the interval. Time alone makes a review due. Check the model's judgments against the actual work. Review the history if a grade looks wrong, and verify the reasoning in each proposed book change.
-
-## Export a book
-
-```sh
-python3 folio.py book probability
-python3 print/build.py probability
+```json
+{
+  "focus": "explain",
+  "resume": "Offer to revisit the last example or try a different one.",
+  "scores": {
+    "explain": {"level": 3, "evidence": "Completed a proof after a hint."}
+  }
+}
 ```
 
-The first command creates `dist/probability.html` with MathML and a **Print / Save PDF** button. The optional second command creates `dist/probability.pdf` with pdfLaTeX, Latin Modern and the recommended and extra TeX Live packages. Build trusted sources only. Both editions omit the study log. Check your prose before sharing.
+This context informs the first suggestion. Progress keeps it separate from verified demonstrations. Use `python3 folio.py brief my-course` to inspect the current teaching context.
 
-## Edit the public template
+## Book updates
 
-| Change | Source |
-| --- | --- |
-| Default subject and chapters | [course.json](templates/least-squares/course.json), [conventions.md](templates/least-squares/conventions.md), [book](templates/least-squares/book) |
-| Tutor, review schedule and scripted questions | [folio.py](folio.py) |
-| Browser layout and typography | [ui.html](ui.html), [style.css](style.css) |
-| Fictional evidence and previous chapter | [tour](tour) |
-| PDF layout | [print/book.tex](print/book.tex) |
+After four learner turns with something useful to review, a separate Codex thread considers the relevant chapter, its neighbours, the notation and study evidence. It may leave the text unchanged. Automatic revisions must preserve labels and pass a PDF build. Book shows the latest diff and an undo action. A compile checks layout and references. Review mathematical correctness yourself.
 
-The scripted exercise uses the `kernel` skill and the `coefficients` chapter. Keep those IDs or change the exercise in `demo()` along with the subject. Changes to templates apply to new copies. A personal course keeps your revisions.
+Use `--edit-every 8` for a longer interval or `--edit-every 0` for manual updates only. The course setting is `edit_every`. **Request an edit** lets you preview a draft PDF and accept or discard the change. The editor saves revisions in `.folio/`. The working PDF is `book.pdf` inside the course. Run `python3 folio.py book my-course` to rebuild it after a manual change.
 
-```sh
-make test
-make demo
-```
+## Mastery
 
-The tests use Python, Pandoc and Node.js. They simulate Codex and exercise the HTTP handler through paired local sockets. Run `python3 qa/smoke.py` for an additional test on a loopback port. The demo build also needs pdfLaTeX. To refresh just the walkthrough, run `python3 folio.py demo`.
+Folio adapts the [Socratic Tutor rubric](https://github.com/janestreet/agent_skills/blob/master/socratic-tutor/SKILL.md). Each skill carries 0–5 points. Levels are unassessed, recognition, following an argument, solving with help, solving independently, and teaching with edge cases.
 
-The walkthrough and sample PDFs stay in `dist/demo/`, which Git ignores. GitHub Pages serves only the “Coming soon” placeholder in `docs/`. Keep all manuscripts, PDFs, learning records and generated HTML outside that directory.
+Two distinct demonstrations are required, including unaided recall. Help caps a demonstration at 3. Level 4 needs two independent demonstrations. Level 5 also requires teaching and handling an edge case. Discussion earns no points. A missed review can lower the score. The review intervals progress through 1, 7, 30 and 90 days. The default target is 4, configurable to 5 globally or per skill. After all goals, a fresh check of each skill and one integrated problem complete the assessment.
 
-The one-question approach draws inspiration from the [Jane Street Socratic Tutor](https://github.com/janestreet/agent_skills/blob/master/socratic-tutor/SKILL.md).
+## Development
+
+`make test` runs unit tests, a simulated Codex session through the HTTP handler, PDF checks and a JavaScript interface test. Node is needed for that last step. `python3 qa/smoke.py` exercises a loopback port. `make demo` builds the scripted example and sample PDFs under `dist/demo/` without opening a personal course.

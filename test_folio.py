@@ -1,173 +1,192 @@
 import datetime as dt
-import json
 from pathlib import Path
 import shutil
 import tempfile
 import unittest
 from unittest.mock import patch
+
 import folio as f
+import mastery
+import textbook as book
+
+DAY = dt.date(2026, 10, 1)
 
 
-class Checks(unittest.TestCase):
+def reply(task="Example", **changes):
+    result = dict(skill="normal", focus="normal", outcome="independent", task=task,
+                  reply="Would you like an example?", evidence="Justified by orthogonality.",
+                  insight="Explain orthogonality.", resume="Try varying a coordinate.",
+                  level=4, recall=False, edge=False, teach=False, review=False, phase="practice")
+    return {**result, **changes}
+
+
+def event(task, day=0, **kwargs):
+    return dict(reply(task, **kwargs), date=(DAY + dt.timedelta(days=day)).isoformat())
+
+
+class Scores(unittest.TestCase):
+    def result(self, *events):
+        return mastery.progress("normal", events, DAY)
+
+    def test_requires_distinct_tasks_and_recall(self):
+        first = event("Fit a line", recall=True)
+        self.assertEqual(self.result(first, event(" fit A LINE? "))["level"], 0)
+        self.assertEqual(self.result(event("A"), event("B"))["level"], 0)
+        self.assertEqual(self.result(first, event("B", outcome="assisted"))["level"], 3)
+        self.assertEqual(self.result(first, event("B"))["level"], 4)
+        self.assertEqual(self.result(first, event("B", level=5, teach=True))["level"], 4)
+        self.assertEqual(self.result(first, event("B", teach=True, edge=True))["level"], 5)
+
+    def test_spaced_review_and_repair(self):
+        cases = [event("A", recall=True), event("B")]
+        for i, gap in [(0, 1), (1, 7), (8, 30), (38, 90)]:
+            if i:
+                cases.append(event(str(i), i))
+            self.assertEqual(self.result(*cases)["due"], (DAY + dt.timedelta(days=i+gap)).isoformat())
+        score = self.result(*cases, event("C", 128, outcome="missed"))
+        self.assertEqual((score["level"], score["best"], score["demonstrations"]), (3, 4, 0))
+
+    def test_mixed_assessment(self):
+        skills = {"normal": dict(needs=[]), "fit": dict(needs=["normal"])}
+        events = [event(t, skill=k, recall=True) for k in skills for t in "AB"]
+        def stage():
+            return mastery.overview(skills, events, DAY, 4)["mastery"]["stage"]
+        self.assertEqual(stage(), "final")
+        events.extend(event("Fresh", skill=k, phase="final") for k in skills)
+        self.assertEqual(stage(), "integration")
+        events.append(event("Mixed", phase="integration"))
+        self.assertEqual(stage(), "complete")
+        events.append(event("Repair", review=True, outcome="missed"))
+        self.assertEqual(stage(), "practice")
+
+
+class CourseTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        root = Path(tmp.name)
-        for name in ("templates", "tour"):
-            shutil.copytree(f.ROOT / name, root / name)
-        for name in ("ui.html", "style.css"):
-            shutil.copyfile(f.ROOT / name, root / name)
-        replacement = patch.object(f, "ROOT", root)
-        replacement.start()
-        self.addCleanup(replacement.stop)
-        self.tmp = root
-        for name in ("least-squares", "spanish"):
-            dest = f.new_course(name, source=name)
-            shutil.copyfile(root / "tour" / f"{name}.jsonl", dest / "history.jsonl")
-        self.c = f.Course("least-squares")
+        self.root = Path(tmp.name)
+        shutil.copytree(f.ROOT / "templates", self.root / "templates")
+        p = patch.object(f, "ROOT", self.root)
+        p.start()
+        self.addCleanup(p.stop)
+        self.folder = f.new_course("calc", source="least-squares")
+        self.c = f.Course("calc")
 
     def test_new_course(self):
-        dest = f.new_course("maps", title="Maps", goal="Read contours.")
-        self.assertEqual(f.read(dest / "history.jsonl"), "")
-        c = f.Course("maps")
-        self.assertEqual(c.snapshot()["pick"], "explain")
-        self.assertEqual(c.meta["goal"], "Read contours.")
+        f.new_course("math", title="Theory & practice")
+        self.assertEqual(f.Course("math").snapshot()["pick"], "explain")
         with self.assertRaises(ValueError):
-            f.new_course("maps")
+            f.new_course("math")
         with self.assertRaises(ValueError):
-            f.new_course("../overwrite")
-        with self.assertRaises(ValueError):
-            f.new_course("empty", source="no-such-subject")
-        self.assertFalse((self.tmp / "courses" / "empty").exists())
+            f.new_course("../course")
+        self.c.meta["skills"][0]["needs"] = ["kernel"]
+        with self.assertRaisesRegex(ValueError, "Cyclic"):
+            f.validate(self.c.meta, self.c.titles)
 
-    def test_public_demo_ignores_all_local_courses(self):
-        original = f.page(f.demo())
-        self.c.log.write_text("PRIVATE RECORD", encoding="utf-8")
-        self.c.paths["coefficients"].write_text("PRIVATE CHAPTER", encoding="utf-8")
-        fixture = self.tmp / "templates" / "least-squares"
-        (fixture / "history.jsonl").write_text("PRIVATE LOG", encoding="utf-8")
-        self.assertEqual(f.page(f.demo()), original)
-        copy = f.new_course("my-math", source="least-squares")
-        self.assertEqual(f.read(copy / "history.jsonl"), "")
-        self.assertEqual(f.Course("my-math").events, [])
+    def test_opening_redirect_restart(self):
+        s = f.Session(self.c, interval=0)
+        def run(action, **options):
+            return s.run(dict(action=action, version=s.generation, **options))
+        with patch.object(s.tutor, "ask", side_effect=[
+                reply(outcome="discussion"), reply(focus="kernel", recall=True),
+                reply(outcome="discussion", focus="fitted"), reply(outcome="discussion")]) as ask:
+            run("start")
+            run("start")
+            self.assertEqual((len(self.c.events), ask.call_count), (0, 1))
+            data = run("turn", text="My solution. Can we talk about coefficients?")
+            self.assertEqual(data["focus"], "kernel")
+            self.assertFalse(data["state"]["stats"]["kernel"]["checks"])
+            self.assertEqual(len(data["state"]["stats"]["normal"]["checks"]), 1)
+            run("focus", skill="fitted")
+            run("reset")
+            run("start")
+            self.assertEqual(len(s.chat), 1)
+            self.assertEqual(len(f.Course("calc").events), 2)
+            self.assertNotIn("reply", self.c.events[0])
+            self.assertEqual(ask.call_args.args[0]["last_handoff"], self.c.events[-1]["resume"])
         with self.assertRaises(ValueError):
-            f.Course("least-squares", template=True).record("normal", {})
+            s.run(dict(action="turn", version="stale"))
 
-    def test_reading_edition_is_private_by_default(self):
-        secret = "THIS_STRING_IS_PRIVATE"
-        c = self.c
-        c.record("normal", dict(outcome="discussion", task="", evidence="", insight=secret, resume=secret))
-        with patch("sys.argv", ["folio.py", "book", "least-squares"]):
-            f.main()
-        book = f.read(self.tmp / "dist" / "least-squares.html")
-        self.assertNotIn(secret, book)
-        self.assertNotIn(c.events[0]["evidence"], book)
-        self.assertIn("The closest fitted vector", book)
+    def test_cannot_grade_speech_or_skip_to_final(self):
+        self.c.record(reply(phase="final"))
+        self.assertEqual(self.c.events[-1]["phase"], "practice")
+        self.c.skills["normal"]["modality"] = "speech"
+        self.c.record(reply("Second", recall=True))
+        self.assertEqual(self.c.events[-1]["outcome"], "discussion")
+        self.assertEqual(self.c.snapshot()["mastery"]["points"], 0)
 
-    def test_reject_and_review_after_external_edit(self):
-        c = self.c
-        session = f.Session(c)
-        def run(action):
-            return session.run(dict(version=session.generation, action=action, skill="kernel"))
-        original = c.sources["coefficients"]
-        edit = dict(markdown=original+"\nAn example.\n", summary="Add an example.")
-        history = f.read(c.log)
-        with patch.object(f, "codex", return_value=edit):
-            run("propose")
-            run("discard")
-            self.assertIsNone(session.pending)
+    def test_editor_interval_and_undo_after_restart(self):
+        s = f.Session(self.c)
+        old = self.c.sources["projection"]
+        revised = old + "\nA clarifying example.\n"
+        with patch("editor.draft", return_value=dict(latex=revised, summary="Added example.")) as edit, \
+                patch("textbook.compile_pdf", return_value=b"%PDF"):
+            for i in range(4):
+                self.c.record(reply(str(i), recall=True))
+                s.editor.schedule("normal")
+                if i < 3:
+                    edit.assert_not_called()
+            s.editor.worker.join(5)
+            self.assertEqual(self.c.sources["projection"], revised)
+            edit.assert_called_once()
+            again = f.Session(f.Course("calc"))
+            again.editor.decide("undo", again.editor.status()["revision"])
+            self.assertEqual(again.c.sources["projection"], old)
+            self.assertEqual(again.c.snapshot()["mastery"]["points"], 4)
+            self.assertEqual(len(again.c.events), 4)
+
+    def test_editor_conflict_and_compile_failure(self):
+        s = f.Session(self.c)
+        old = self.c.sources["projection"]
+        with patch("editor.draft", return_value=dict(latex=old+"More.", summary="Change.")):
+            with patch("textbook.compile_pdf", side_effect=ValueError("bad equation")):
+                s.editor.schedule("normal", manual=True)
+                s.editor.worker.join(5)
+                self.assertIn("bad equation", s.editor.message)
+                self.assertIsNone(s.editor.pending)
+            with patch("textbook.compile_pdf", return_value=b"%PDF"):
+                s.editor.schedule("normal", manual=True)
+                s.editor.worker.join(5)
+                path = self.c.paths["projection"]
+                path.write_text(old+"External.")
+                with self.assertRaisesRegex(ValueError, "changed on disk"):
+                    s.editor.decide("accept", s.editor.status()["revision"])
+                self.assertEqual(path.read_text(), old+"External.")
+
+    def test_diagnostic_is_context_only(self):
+        prior = dict(focus="kernel", resume="Discuss two predictors.",
+                     scores={"normal": dict(level=4, evidence="Previously solved.")})
+        (self.folder/"prior.json").write_text(f.encode(prior))
+        course = f.Course("calc")
+        self.assertEqual(course.snapshot()["pick"], "kernel")
+        self.assertEqual(course.snapshot()["mastery"]["points"], 0)
+        self.assertEqual(course.brief("kernel")["prior"], prior)
+        course.record(reply(focus="fitted", outcome="discussion"))
+        again = f.Session(f.Course("calc"))
+        self.assertEqual(again.focus, "fitted")
+        self.assertEqual(again.c.snapshot()["resume"], "Try varying a coordinate.")
+
+    def test_legacy_import(self):
+        path = self.root / "legacy"
+        (path / "book").mkdir(parents=True)
+        (path / "conventions.md").write_text("# Symbols\n\nUse $x$.\n")
+        md = path / "book" / "01-one.md"
+        md.write_text("# First {#one}\n\nAn example.\n")
+        before = md.read_bytes()
+        book.load(path, migrate=True)
+        self.assertTrue(md.with_suffix(".tex").exists())
+        self.assertEqual(md.read_bytes(), before)
+        self.assertIn("one", book.load(path)[2])
+
+    def test_reject_bad_sources_and_public_export(self):
+        for text in (r"\input{secret}", r"\write18{cmd}", r"\begin{document}", "^^61"):
             with self.assertRaises(ValueError):
-                run("accept")
-            run("propose")
-        c.paths["projection"].write_text("Edited separately.", encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "course changed"):
-            run("accept")
-        self.assertEqual(f.read(c.paths["coefficients"]), original)
-        self.assertEqual(f.read(c.log), history)
-
-    def test_speech_cannot_be_graded_from_text(self):
-        c = f.Course("spanish")
-        session = f.Session(c)
-        result = dict(reply="Test", outcome="independent", task="Say a sentence",
-                      evidence="Written answer", resume="Use audio.", insight="")
-        data = dict(version=session.generation, action="turn", skill="speak", text="Una frase.")
-        with patch.object(f, "codex", return_value=result):
-            session.run(data)
-        self.assertEqual(c.events[-1]["outcome"], "discussion")
-        self.assertEqual(c.snapshot()["stats"]["speak"]["status"], "Unassessed")
-        with self.assertRaisesRegex(ValueError, "state changed"):
-            session.run(data)
-
-    def test_cold_start(self):
-        s = self.c.snapshot(dt.date(2026,12,13))
-        self.assertEqual(s["pick"],"kernel")
-        self.assertTrue(s["stats"]["normal"]["review"])
-        self.assertEqual(s["stats"]["normal"]["status"],"Recalled later")
-        self.assertEqual(s["stats"]["predict"]["status"],"Unassessed")
-        spanish = f.Course("spanish").snapshot()
-        self.assertEqual(spanish["stats"]["speak"]["status"],"Unassessed")
-        self.assertEqual(spanish["pick"],"write")
-
-    def test_same_day_and_recovery(self):
-        checks = self.c.events[:2]
-        checks[1]["date"] = checks[0]["date"]
-        def get():
-            return f.progress("normal",checks,dt.date(2027,1,2))
-        self.assertEqual(get()["status"],"Independent")
-        checks[1]["date"] = "2026-08-12"
-        self.assertEqual(get()["status"],"Recalled later")
-        checks.append(dict(checks[-1],date="2026-08-29",outcome="missed"))
-        self.assertEqual(get()["status"],"Revisit")
-        self.assertEqual(get()["best"],2)
-
-    def test_validation(self):
-        c = self.c
+                book.validate_tex(text)
         with self.assertRaises(ValueError):
-            c.revision("practice",c.sources["practice"]+"\n[bad](#missing)","")
+            book.index(dict(one=r"\section{One}\label{one}\ref{missing}"))
         with self.assertRaises(ValueError):
-            c.revision("practice",c.sources["practice"]+"\n## More {#projection}\n","")
-        c.meta["skills"][0]["needs"]=["predict"]
-        with self.assertRaises(ValueError):
-            f.validate(c.meta,c.titles)
-
-    def test_turn_reopen_and_revision(self):
-        c = self.c
-        session = f.Session(c)
-        def run(action):
-            return session.run(dict(version=session.generation,action=action,skill="kernel",text="Test response"))
-        result = dict(reply="Try $x^2$.",outcome="assisted",task="Case 2",evidence="Used a hint.",
-                      resume="Return to prediction.",insight="Clarify this example.")
-        with patch.object(f,"codex",return_value=result):
-            run("turn")
-        fresh = f.Course("least-squares")
-        self.assertEqual(fresh.events[-1]["resume"],"Return to prediction.")
-        self.assertNotIn("Test response",f.read(c.log))
-        key = "coefficients"
-        initial = c.sources[key]
-        proposed = initial+"\nOne additional sentence.\n"
-        with patch.object(f,"codex",return_value=dict(markdown=proposed,summary="Add a line.")):
-            run("propose")
-            self.assertEqual(f.read(c.paths[key]),initial)
-            run("accept")
-            self.assertEqual(f.read(c.paths[key]),proposed)
-            run("propose")
-        c.paths[key].write_text(initial,encoding="utf-8")
-        with self.assertRaises(ValueError):
-            c.replace(key,proposed)
-        self.assertEqual(f.read(c.paths[key]),initial)
-
-    def test_no_raw_html_and_equations(self):
-        src = '<script>danger()</script>\n\n# Title {#test onclick="bad"}\n\n[bad](javascript:alert)\n\n$x^2$'
-        result = f.render(src)
-        for string in ("<script","onclick","javascript:"):
-            self.assertNotIn(string,result)
-        self.assertIn("<msup>",result)
-
-    def test_long_history(self):
-        c = self.c
-        c.events *= 2000
-        self.assertLessEqual(len(c.brief("kernel")["evidence"]),8)
-        self.assertEqual(c.snapshot()["pick"],"kernel")
+            book.export(self.folder, book.ROOT / "docs" / "book.pdf")
+        self.assertNotIn("<script>", f.render("<script>alert(1)</script> $x^2$"))
 
 
 if __name__ == "__main__":

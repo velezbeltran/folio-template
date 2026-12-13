@@ -1,6 +1,6 @@
 \documentclass[12pt,a4paper]{article}
 \usepackage[T1]{fontenc}
-\usepackage{lmodern,amsmath,amssymb,microtype}
+\usepackage{lmodern,amsmath,amssymb,amsthm,microtype}
 \usepackage[hmargin=25mm,top=23mm,bottom=26mm,footskip=13mm]{geometry}
 \usepackage{xcolor,fancyhdr,titlesec,titletoc}
 \usepackage{hyperref}
@@ -9,6 +9,16 @@
 \definecolor{pale}{HTML}{A5BFBC}
 \definecolor{slate}{HTML}{516671}
 \providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{lemma}[theorem]{Lemma}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Exercise}
+\theoremstyle{remark}
+\newtheorem*{remark}{Remark}
 \input{content}
 \hypersetup{pdftitle={\booktitle},colorlinks=true,linkcolor=sea,urlcolor=sea}
 \setcounter{secnumdepth}{1}

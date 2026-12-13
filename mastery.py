@@ -1,0 +1,98 @@
+"""Replay the learning log. A point is an ability level, never an attendance reward."""
+import datetime as dt
+
+LEVELS = ("Unassessed", "Recognize", "Follow an argument", "Solve with help",
+          "Solve independently", "Teach and handle edge cases")
+INTERVALS = (1, 7, 30, 90)
+OUTCOMES = ["independent", "assisted", "missed", "discussion"]
+
+
+def progress(skill, events, today, target=4):
+    checks, dates, demonstrations = [], [], {}
+    level = peak = 0
+    last = due = None
+    for event in events:
+        if event["skill"] != skill or event["outcome"] == "discussion":
+            continue
+        outcome = event["outcome"]
+        last = dt.date.fromisoformat(event["date"])
+        review = event.get("review") or (due and last >= due) or event.get("phase") in ("final", "integration")
+        task = " ".join(event["task"].casefold().split()).rstrip(".?!")
+        before = level
+        if outcome == "missed":
+            demonstrations.clear()
+            if review:
+                level = max(0, level - 1)
+        elif task and event["evidence"].strip():
+            # Old logs lack recall evidence. Keep them without inventing a successful recall.
+            cap = 3 if outcome == "assisted" else 4
+            strength = min(cap, event.get("level", cap))
+            if task not in demonstrations:
+                demonstrations[task] = (strength, event)
+            for candidate in range(1, 5):
+                support = [e for score, e in demonstrations.values() if score >= candidate]
+                solo = [e for e in support if e["outcome"] == "independent"]
+                if len(support) < 2 or not any(e.get("recall") for e in solo):
+                    break
+                level = max(level, candidate)
+                if candidate == 4 and any(e.get("edge") for e in solo) and any(e.get("teach") for e in solo):
+                    level = 5
+        if outcome == "independent" and event.get("level", 4) >= 4:
+            if not dates or last > dates[-1]:
+                dates.append(last)
+        else:
+            dates.clear()
+        due = last + dt.timedelta(days=INTERVALS[min(max(len(dates) - 1, 0), 3)])
+        peak = max(peak, level)
+        checks.append(dict(event, earned=level, change=level-before))
+    return dict(level=level, target=target, status=LEVELS[level] if level else
+                ("Building evidence" if checks else "Unassessed"), best=peak,
+                last=last and last.isoformat(), due=due and due.isoformat(),
+                ready=level >= target, review=bool(due and due <= today), checks=checks,
+                demonstrations=len(demonstrations),
+                recalled=any(e.get("recall") and e["outcome"] == "independent"
+                             for _, e in demonstrations.values()))
+
+
+def overview(skills, events, today, target):
+    stats = {k: progress(k, events, today, v.get("target", target)) for k, v in skills.items()}
+    points = sum(s["level"] for s in stats.values())
+    met = {k for k in stats if stats[k]["ready"]}
+    # A failed final check reopens the assessment. A mixed problem comes last.
+    passed, integrated = set(), False
+    if len(met) == len(skills):
+        for e in events:
+            phase = e.get("phase")
+            if e["outcome"] == "discussion":
+                continue
+            if e["outcome"] == "missed" or (phase in ("final", "integration")
+                                           and e["outcome"] != "independent"):
+                passed.clear()
+                integrated = False
+            elif phase == "final" and e.get("level", 0) >= 4:
+                passed.add(e["skill"])
+            elif phase == "integration" and len(passed) == len(skills) and e.get("level", 0) >= 4:
+                integrated = True
+    remaining = [k for k in skills if k not in passed]
+    stage = ("practice" if len(met) < len(skills) else "final" if remaining else
+             "integration" if not integrated else "complete")
+    summary = dict(points=points, maximum=len(skills)*5, goals=len(met), total=len(skills),
+                   target=target, stage=stage, remaining=remaining, rubric=LEVELS)
+    eligible = [k for k in skills if all(stats[i]["ready"] for i in skills[k]["needs"])]
+    repair = [k for k in eligible if stats[k]["checks"] and not stats[k]["ready"]
+              and stats[k]["checks"][-1]["outcome"] in ("missed", "assisted")]
+    due = [k for k in eligible if stats[k]["review"]]
+    fresh = [k for k in eligible if not stats[k]["ready"]]
+    if stage == "final":
+        pick, reason = remaining[0], "All goals reached. Offer a fresh mixed assessment, one question at a time."
+    elif stage == "integration":
+        pick, reason = eligible[-1], "Offer a problem that combines the skills you have demonstrated."
+    elif repair:
+        pick, reason = repair[0], "A different example could clarify the last sticking point."
+    elif due:
+        pick, reason = min(due, key=lambda k: stats[k]["due"]), "A short recall check is due."
+    elif fresh:
+        pick, reason = fresh[0], "Explore the next idea and find out what already feels familiar."
+    else:
+        pick, reason = eligible[0], "The mixed assessment is complete. Review or choose a new direction."
+    return dict(stats=stats, mastery=summary, pick=pick, why=reason)

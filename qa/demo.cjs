@@ -1,19 +1,58 @@
-const fs=require('node:fs'), vm=require('node:vm'), assert=require('node:assert');
-function read(s){return fs.readFileSync(s,'utf8')}
-function load(s){
- let html=read(s);
- const els={};let el=(id)=>els[id]??={scrollIntoView(){},textContent:'',innerHTML:''};
- const context={document:{getElementById:el, addEventListener(){}, querySelector:el,body:{classList:{add(){},remove(){}}}},window:{scrollTo(){},print(){}}};
- const script=html.match(/<script>([\s\S]+)<\/script>/)[1];
- vm.createContext(context);vm.runInContext(script,context);return{ctx:context,el,go:(a)=>context.act(a),show:()=>el('app').innerHTML};
+// Run the actual bundled script with a small DOM shim. No browser or model required.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const html = fs.readFileSync("dist/demo/index.html", "utf8");
+const code = html.match(/<script>([\s\S]+)<\/script>/)[1];
+const data = JSON.parse(code.match(/const D=(.+);/)[1]);
+
+function page(source, fetch) {
+  const elements = {}, listeners = {};
+  const get = (id) => elements[id] ??= {focus(){}, scrollIntoView(){}};
+  const ctx = {
+    document: {getElementById: get, body: {classList: {toggle(){}}},
+      addEventListener: (name, fn) => listeners[name] = fn},
+    window: {scrollTo(){}}, location: {pathname: "/test"},
+    clearTimeout, setTimeout, fetch
+  };
+  vm.runInNewContext(source, ctx);
+  return {act: ctx.act, content: () => get("app").innerHTML, listeners};
 }
-for(let name of ['least-squares','spanish']){
- const b=load('dist/'+name+'.html');assert(b.show().includes('<article>'));assert(!b.el('printed').innerHTML.includes('history.jsonl'));
+
+async function main() {
+  const demo = page(code);
+  assert.match(demo.content(), /choose a sample reply/i);
+  demo.act("example");
+  assert.match(demo.content(), /pairs of coefficients/);
+  demo.act("restart");
+  demo.act("intuition");
+  assert.match(demo.content(), /walking along/);
+  demo.act("book");
+  assert.match(demo.content(), /iframe.*least-squares\.pdf/);
+  assert.equal(fs.readFileSync("dist/demo/least-squares.pdf").subarray(0, 4).toString(), "%PDF");
+  demo.act("progress");
+  assert.match(demo.content(), /2 of 4 goals reached/);
+  assert.match(demo.content(), /<strong>8<\/strong> \/ 20/);
+
+  Object.assign(data, {mode: "live", version: "1", messages: []});
+  data.state.prior = {scores: {kernel: {level: 3, evidence: "Previous attempt"}}};
+  const calls = [];
+  const live = page(code.replace(/const D=.+;/, () => "const D=" + JSON.stringify(data) + ";"),
+    async (_, {body}) => {
+      const p = JSON.parse(body);
+      calls.push(p);
+      return {ok: true, json: async () => ({...data, messages: [["Tutor", "Start with geometry?"]]})};
+    });
+  await new Promise(setImmediate);
+  assert.equal(calls[0].action, "start");
+  assert.match(live.content(), /Start with geometry/);
+  live.listeners.input({target: {id: "draft", value: "Another topic"}});
+  await live.act("send");
+  assert.equal(calls[1].text, "Another topic");
+  live.act("progress");
+  assert.match(live.content(), /Previous attempt/);
+  await live.act("focus/fitted");
+  assert.equal(calls[2].skill, "fitted");
+  console.log("PASS offline choices, PDF, progress, live opening and topic changes");
 }
-for(let variant of ['solve','hint']){
- let b=load('dist/demo/index.html');assert(b.show().includes('Which coefficient vectors'));
- b.go(variant);assert(b.show().includes('Review proposed edit'));b.go('preview');assert(b.show().includes('Accept edit'));
- b.go('toggle');assert(b.show().includes('Suppose the columns'));b.go('toggle');
- b.go(variant==='solve'?'accept':'delay'); b.go('progress');assert(b.show().includes(variant==='solve'?'Derived the entire family':'asked for a hint'));b.go('study');b.go('later');assert(b.show().includes('Six weeks ago'));b.go('answer');assert(b.show().includes('constraint'));b.go('book');assert(b.show().includes(variant==='solve'?'The fit averages':'Suppose the columns'));b.go('restart');assert(b.show().includes('Choose a sample reply'));
-}
-console.log('Both reading editions and both branches of the guided example passed.');
+main().catch(e => {console.error(e); process.exitCode = 1;});

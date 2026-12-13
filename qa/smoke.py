@@ -14,6 +14,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 from threading import Thread
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -21,22 +22,6 @@ from unittest.mock import patch
 SRC = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SRC))
 import folio
-
-STUB = r'''#!/usr/bin/env python3
-import json, sys, pathlib
-args = sys.argv[1:]
-assert args[0] == 'exec' and '--ephemeral' in args and args[args.index('--sandbox')+1] == 'read-only'
-schema = json.loads(pathlib.Path(args[args.index('--output-schema')+1]).read_text())
-context = json.loads(sys.stdin.read().split('Course data and conversation\n')[1])
-if 'reply' in schema['required']:
-    out = dict(reply='What is $x^2$?', outcome='discussion', task='', evidence='',
-               insight='Add an example.', resume='Test a new case.')
-else:
-    out = dict(summary='Added a sentence.', markdown=context['chapter_text']+'\nA test sentence.\n')
-assert set(out) == set(schema['required'])
-print(json.dumps(out))
-'''
-
 
 @contextmanager
 def start(root, use_pair):
@@ -47,9 +32,14 @@ def start(root, use_pair):
             server.handler = handler
             return nullcontext(server)
         output = io.StringIO()
-        with patch.object(folio, "ROOT", root), patch.object(folio, "HTTPServer", capture), redirect_stdout(output):
-            folio.serve(folio.Course("least-squares"))
-        yield output.getvalue().split()[1], server.handler
+        with patch.object(folio, "ROOT", root), patch.object(folio, "HTTPServer", capture):
+            session = folio.Session(folio.Course("least-squares"), model="gpt-6.3-astra", effort="high")
+            with patch.object(folio, "Session", return_value=session), redirect_stdout(output):
+                folio.serve(session.c)
+            try:
+                yield output.getvalue().split()[1], server.handler
+            finally:
+                session.tutor.close()
         return
 
     proc = subprocess.Popen([sys.executable, "folio.py", "study"], cwd=root,
@@ -68,7 +58,7 @@ def check(root, url, handler):
     origin, token = url.rsplit("/", 1)
     host = origin.removeprefix("http://")
 
-    def request(action=None, domain=origin, expected=200):
+    def request(action=None, domain=origin, expected=200, suffix=""):
         conn = HTTPConnection(host, timeout=15)
         if handler:
             conn.sock, peer = socket.socketpair()
@@ -77,15 +67,15 @@ def check(root, url, handler):
             thread.start()
         try:
             if action:
-                body = dict(version=version, action=action, skill="kernel", text="Study $x^2$.")
+                body = dict(version=version, revision=revision, action=action, skill="kernel", text="Study $x^2$.")
                 conn.request("POST", "/" + token, json.dumps(body),
                              {"Origin": domain, "Content-Type": "application/json"})
             else:
-                conn.request("GET", "/" + token)
+                conn.request("GET", "/" + token + suffix)
             response = conn.getresponse()
-            data = response.read().decode()
+            data = response.read()
             assert response.status == expected, (response.status, data[:150])
-            return json.loads(data) if action else data
+            return data if suffix else json.loads(data) if action else data.decode()
         finally:
             conn.close()
             if handler:
@@ -94,20 +84,33 @@ def check(root, url, handler):
 
     html = request()
     assert '<script nonce="' in html
-    state = json.loads(html.split('const D=')[1].split(';\nconst $=')[0])
-    version = state["version"]
-    chapter = root / "courses/least-squares/book/02-coefficients.md"
-    for action in ("turn", "propose", "discard", "propose", "accept", "reset"):
+    state, _ = json.JSONDecoder().raw_decode(html.split('const D=', 1)[1])
+    version, revision = state["version"], state["book"]["revision"]
+    chapter = root / "courses/least-squares/book/02-coefficients.tex"
+    initial = chapter.read_bytes()
+    for action in ("start", "turn", "turn", "propose", "discard", "propose", "accept", "undo", "reset"):
         request(action, "https://example.org", 403)
         result = request(action)
-        assert result["state"]["resume"] == "Test a new case."
-        if action == "turn":
-            assert all("<msup>" in message for message in result["messages"])
-        if action == "propose":
-            assert "A test sentence." in result["proposal"]["diff"]
-        if action in ("accept", "discard"):
-            assert ("A test sentence." in chapter.read_text(encoding="utf-8")) == (action == "accept")
         version = result["version"]
+        info = result["book"]
+        if action == "start":
+            assert not (chapter.parents[1] / "history.jsonl").read_bytes()
+        else:
+            assert result["state"]["resume"] == "Test a new case."
+        if action == "turn":
+            assert all("<msup>" in msg for _, msg in result["messages"][-2:])
+        if action == "propose":
+            deadline = time.monotonic()+60
+            while info["busy"] and time.monotonic() < deadline:
+                time.sleep(0.15)
+                info = request("status")["book"]
+            assert info["proposal"] and "An added observation." in info["proposal"]["diff"], info
+            assert request(suffix="/draft.pdf").startswith(b"%PDF")
+        if action in ("accept", "discard", "undo"):
+            assert (chapter.read_bytes() != initial) == (action == "accept")
+        if action == "accept":
+            assert request(suffix="/book.pdf?v=updated").startswith(b"%PDF")
+        revision = info["revision"]
         print("PASS", action)
     with patch.object(folio, "ROOT", root):
         assert folio.Course("least-squares").snapshot()["resume"] == "Test a new case."
@@ -122,15 +125,16 @@ def main():
         sys.exit("Run this optional test on macOS, Linux or WSL.")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        for name in ("folio.py", "ui.html", "style.css"):
+        for name in ("folio.py", "ui.html", "style.css", "app.js", "BOOK_GUIDE.md", "textbook.py", "codex_session.py", "mastery.py", "editor.py"):
             shutil.copyfile(SRC / name, root / name)
+        shutil.copytree(SRC / "print", root / "print")
         shutil.copytree(SRC / "templates/least-squares", root / "templates/least-squares")
         with patch.object(folio, "ROOT", root):
             folio.new_course("least-squares", source="least-squares")
         cli = root / "codex"
-        cli.write_text(STUB, encoding="utf-8")
+        shutil.copyfile(SRC / "qa/fake_codex.py", cli)
         cli.chmod(0o755)
-        with patch.dict(os.environ, PATH=str(root) + os.pathsep + os.environ["PATH"]):
+        with patch.dict(os.environ, FOLIO_MODEL="gpt-6.3-astra", FOLIO_EFFORT="high", PATH=str(root) + os.pathsep + os.environ["PATH"]):
             if shutil.which("codex") != str(cli):
                 sys.exit("Could not select the local stub. No model calls attempted.")
             with start(root, args.socketpair) as (url, handler):

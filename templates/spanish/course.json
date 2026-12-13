@@ -29,5 +29,7 @@
       ],
       "modality": "speech"
     }
-  ]
+  ],
+  "target": 4,
+  "edit_every": 4
 }
