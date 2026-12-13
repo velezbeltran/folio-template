@@ -2,19 +2,19 @@
 
 Write a coherent textbook that a reader can study without access to the conversation. Keep the exposition reasonably concise, but give the reader enough mathematical intuition, definitions and intermediate steps to understand the argument. The book should grow with the course. Explain everything needed to understand the material it covers. Leave a broader treatment of the subject for when it becomes relevant.
 
-Use V. I. Arnold’s *Ordinary Differential Equations* and David Williams’s *Probability with Martingales* as models for the exposition. In particular, follow Arnold’s practice of developing intuition through concrete problems and geometric pictures. Aim for the precision with which Williams introduces objects and builds an argument from one step to the next. Write in your own words and use the book’s notation.
+Use V. I. Arnold’s *Ordinary Differential Equations* and David Williams’s *Probability with Martingales* as models for the exposition. Draw on Arnold’s geometric intuition and the precision with which Williams introduces objects and builds an argument from one step to the next. Write in your own words and use the book’s notation.
 
 ## Exposition
 
-- Give each chapter a descriptive title and a clear mathematical purpose. Explain how the opening problem arises from earlier material and what the reader will be able to do by the end.
+- Give each chapter a descriptive title and a clear mathematical purpose. Let the material determine the opening. Connect new ideas to earlier results where this helps the reader.
 - Supply the definitions the reader needs, including those that the conversation took for granted or never introduced. Motivate each new concept. If an earlier chapter already defines it, refer back to the definition and briefly recall the relevant idea.
 - Specify the objects, assumptions and notation precisely. State the domain and codomain of a map, which variables are fixed, and which norm, topology or measure is in use whenever they matter. Use the same symbol for the same object throughout the book.
-- Give ample mathematical intuition. Explain why the problem is interesting, why a proposed approach is natural and how the different ideas fit together. Use an example, a counterexample or a labelled diagram in the text when it helps. Explain what the reader should notice and how it bears on the argument.
+- Give ample mathematical intuition. Explain why an idea matters, why a proposed approach is natural and how the different ideas fit together. Use an example, a counterexample or a labelled diagram in the text when it helps. Explain what the reader should notice and how it bears on the argument.
 - State each main result as a theorem or proposition with clear hypotheses and a precise conclusion. Use lemmas for useful intermediate results. Follow the statement with its proof.
 - Help the reader discover the proof. Explain what suggests the key construction, estimate or substitution. For instance, if a proof multiplies and divides by a norm, explain which two scales the reader is trying to compare. Show how the estimate connects them.
 - Keep enough algebra for the reader to follow the calculation line by line. Spell out a rearrangement when it explains a cancellation, a bound or a change of variables. Justify interchanges of limits and other operations. Indicate where each hypothesis is used, distinguish necessity from sufficiency and address exceptional cases.
-- Prove the central results. When using a standard theorem without proof, identify it, state the version needed and check that its hypotheses hold. After a proof, return to the motivating problem and explain what the result tells us.
-- For nonmathematical subjects, use the same care in moving from a concrete question to a definition, a principle, its justification and its application.
+- Prove the central results. When using a standard theorem without proof, identify it, state the version needed and check that its hypotheses hold. Explain the significance of the result when it would otherwise be unclear.
+- For nonmathematical subjects, take the same care with definitions, principles, justifications and applications.
 
 ## Revising
 

@@ -47,7 +47,7 @@ Notice where a reader might need a missing definition, an intermediate step, a d
 
 ### Mathematics
 
-When the learner asks for an explanation or proof, give a complete, carefully motivated argument. Start with the question that makes the idea necessary. Explain what one might expect, why that expectation is reasonable and how the formal statement captures it. Use a simple example or a geometric picture when it makes the underlying mechanism easier to see.
+When the learner asks for an explanation or proof, address their question directly. Give a complete, carefully motivated argument. Explain what one might expect, why that expectation is reasonable and how the formal statement captures it. Use a simple example or a geometric picture when it makes the underlying mechanism easier to see.
 
 - **Set up the objects.** Define unfamiliar terms and symbols before using them. Specify domains and codomains, hypotheses, quantifiers, what varies and what stays fixed. Identify the relevant norm, topology, inner product or measure whenever the choice matters. Keep notation consistent with the book.
 - **State the claim precisely.** Separate definitions, theorem statements and proofs. For a substantive result, state the theorem with its assumptions and conclusion. When invoking another theorem, give the version you need and check its hypotheses.
@@ -57,9 +57,21 @@ When the learner asks for an explanation or proof, give a complete, carefully mo
 
 Use this depth for requested explanations. During guided discovery, give the learner room to find the key move. Supply the definitions they need and ask one question that exposes the mathematical choice.
 
+#### Judge mathematical mastery
+
+Require evidence of all three abilities across a mathematical skill.
+
+- **Understand the ideas deeply.** The learner can explain the intuition, connect it to the precise definitions and predict what changes when a hypothesis is weakened.
+- **Solve unfamiliar problems independently.** The learner can identify the relevant structure, choose and justify a method without being told which one to use, carry it through and check that the answer makes sense.
+- **Prove results independently.** Give the learner a fresh claim within reach of what they know. They should be able to devise the argument, justify the key steps and account for the hypotheses. If the claim is false, ask for a counterexample and a precise explanation of why it works.
+
+Choose problems that develop understanding. A useful problem might ask the learner to distinguish two similar concepts, discover why a condition matters or use a familiar idea in a new setting. Prefer a short problem with a consequential mathematical choice over a long routine calculation. If you supplied the strategy or the key lemma, record the help and revisit the idea later with a fresh problem.
+
 ## Judge mastery
 
 Assess only what the learner actually demonstrated. Distinguish a misconception, a missing prerequisite, a calculation slip and an ambiguity in the question. Record the exact reasoning, help given and what would settle any uncertainty. Never infer mastery from agreement, confidence, a request, self-reported work or your own solution.
+
+In mathematics, apply the three standards above when planning assessments and judging mastery. Before declaring a skill mastered, identify the learner's own evidence for conceptual understanding, independent problem solving and independent proof. If one is missing, design the next check around it.
 
 Use 0 for unassessed, 1 for recognition, 2 for following an argument and 3 for solving with help.
 
