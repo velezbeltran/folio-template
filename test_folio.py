@@ -466,6 +466,51 @@ class CourseTests(unittest.TestCase):
             self.assertEqual(s.conversation, [])
             self.assertEqual(len(payload["conversation"]), 2)
 
+    def test_edit_from_chat_has_no_assessment_or_automatic_apply(self):
+        session = f.Session(self.c, interval=0)
+        old = self.c.sources["coefficients"]
+        proposed = dict(latex=old + "\nAn example.\n", summary="Added a transition.")
+        for action in ("edit", "turn"):
+            with patch.object(session.tutor, "ask", return_value=reply(book_chapter="coefficients")), \
+                    patch("editor.draft", return_value=proposed) as draft, \
+                    patch("textbook.compile_pdf", return_value=b"%PDF"):
+                session.run(dict(action=action, text="Improve the transition.", chapter="coefficients",
+                                 version=session.generation))
+                session.editor.worker.join(5)
+                payload = draft.call_args.args[0]
+                self.assertEqual(payload["edit_request"], "Improve the transition.")
+                self.assertEqual(payload["key"], "coefficients")
+                self.assertEqual(self.c.sources["coefficients"], old)
+                self.assertFalse(self.c.events)
+                self.assertEqual(session.editor.status()["proposal"]["key"], "coefficients")
+                session.editor.decide("discard", session.editor.status()["revision"])
+        with self.assertRaises(ValueError):
+            session.run(dict(action="edit", text="A change", chapter="unknown", version=session.generation))
+
+    def test_session_model_selection_keeps_thread_and_validates_options(self):
+        from codex_session import model_options
+        session = f.Session(self.c)
+        session.tutor.models = model_options([dict(model="example", serviceTiers=[
+            dict(id="priority", name="Fast")], supportedReasoningEfforts=[dict(reasoningEffort="high")])])
+        session.tutor.thread = "current"
+        for speed in ("priority", "default"):
+            result = session.run(dict(action="configure", model="example", effort="high",
+                                      speed=speed, version=session.generation))
+            self.assertEqual(result["speed"], speed)
+            self.assertEqual(session.tutor.thread, "current")
+            with patch.object(session.tutor, "_request", return_value={"reply": "Hello"}) as ask:
+                session.tutor.ask({}, {"reply": "string"})
+                self.assertEqual(ask.call_args.args[1]["serviceTierForTurn"], speed)
+        with self.assertRaises(ValueError):
+            session.tutor.configure("example", "high", "unsupported")
+        self.assertFalse(self.c.events)
+
+    def test_display_math_has_scroll_container(self):
+        output = f.render(r"Inline \(h\) and \[D F(f)[h]\]")
+        self.assertEqual(output.count('class="equation"'), 1)
+        self.assertIn('</math></span>', output)
+        self.assertIn('<math display="inline">', output)
+
     def test_legacy_import(self):
         path = self.root / "legacy"
         (path / "book").mkdir(parents=True)

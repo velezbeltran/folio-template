@@ -24,6 +24,23 @@ def select_model(rows, effort):
     return (preferred or default or eligible[0])["model"]
 
 
+def model_options(rows):
+    """Offer only combinations the local Codex catalog advertises."""
+    options = []
+    for row in rows:
+        efforts = [e["reasoningEffort"] for e in row.get("supportedReasoningEfforts", [])]
+        if row.get("hidden") or not row.get("model") or not efforts:
+            continue
+        tiers = [dict(id=t["id"], name=t["name"], description=t.get("description", ""))
+                 for t in row.get("serviceTiers", []) if t["id"] != "default"]
+        if not tiers:
+            tiers = [dict(id="priority" if t == "fast" else t, name=t.title(), description="")
+                     for t in row.get("additionalSpeedTiers", []) if t != "default"]
+        options.append(dict(id=row["model"], name=row.get("displayName") or row["model"],
+                            efforts=efforts, default=row.get("defaultReasoningEffort"), tiers=tiers))
+    return options
+
+
 def schema(fields):
     props = {}
     for key, kind in fields.items():
@@ -43,6 +60,21 @@ class Codex:
         self.course = course
         self.proc = self.thread = self.directory = None
         self.serial = 0
+        self.models = []
+        self.speed = "default"
+        self.activity = ()
+
+    def configure(self, model, effort, speed):
+        option = next((v for v in self.models if v["id"] == model), None)
+        if not option or effort not in option["efforts"] or speed not in [
+                "default", *(t["id"] for t in option["tiers"])]:
+            raise ValueError("Choose an available model, reasoning effort and speed.")
+        self.requested = self.model = model
+        self.effort, self.speed = effort, speed
+
+    def note(self, stage):
+        if not self.activity or self.activity[-1] != stage:
+            self.activity = (*self.activity[-11:], stage)
 
     def close(self):
         if self.proc:
@@ -105,6 +137,13 @@ class Codex:
             data = event.get("params") or {}
             if not turn_id or data.get("threadId") != self.thread:
                 continue
+            # Expose activity labels only. Never forward reasoning, tool arguments or results.
+            if event.get("method") == "item/started" and data.get("turnId") == turn_id:
+                label = {"reasoning": "Thinking", "agentMessage": "Writing a response",
+                         "commandExecution": "Running a command", "mcpToolCall": "Using a tool",
+                         "webSearch": "Searching the web"}.get(data["item"]["type"])
+                if label:
+                    self.note(label)
             if event.get("method") == "item/completed" and data.get("turnId") == turn_id:
                 item = data["item"]
                 if item["type"] == "agentMessage":
@@ -130,7 +169,7 @@ class Codex:
         threading.Thread(target=self._read, args=(self.proc.stdout, self.events), daemon=True).start()
         self._request("initialize", {"clientInfo": {"name": "folio", "version": "1.0"}})
         self._send(method="initialized")
-        if self.requested == "auto":
+        if self.requested == "auto" or self.course is not None:
             rows = []
             cursor = None
             while True:
@@ -139,7 +178,9 @@ class Codex:
                 cursor = page.get("nextCursor")
                 if not cursor:
                     break
-            self.model = select_model(rows, self.effort)
+            self.models = model_options(rows)
+            if self.requested == "auto":
+                self.model = select_model(rows, self.effort)
         result = self._request("thread/start", dict(
             cwd=wd, ephemeral=True, approvalPolicy="never", sandbox="read-only",
             model=self.model, developerInstructions=self.instructions))
@@ -147,11 +188,15 @@ class Codex:
         self.model = result.get("model") or self.model
 
     def ask(self, payload, fields):
+        self.activity = ()
         try:
             if self.thread is None:
+                self.note("Connecting to Codex")
                 self.start()
+            self.note("Thinking")
+            options = dict(serviceTierForTurn=self.speed) if self.course is not None else {}
             result = self._request("turn/start", dict(
-                threadId=self.thread, model=self.model, effort=self.effort,
+                threadId=self.thread, model=self.model, effort=self.effort, **options,
                 input=[dict(type="text", text=json.dumps(payload, ensure_ascii=False))],
                 outputSchema=schema(fields)))
             if not isinstance(result, dict) or set(result) != set(fields):

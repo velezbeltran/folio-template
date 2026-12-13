@@ -6,7 +6,7 @@ Use V. I. Arnold’s *Ordinary Differential Equations* and David Williams’s *P
 
 ## Exposition
 
-- Give each chapter a descriptive title and a clear mathematical purpose. Let the material determine the opening. Connect new ideas to earlier results where this helps the reader.
+- Give each chapter a descriptive title. Open with a short paragraph of continuous prose explaining the motivation for the main idea. Where useful, connect it to a result or limitation from the preceding chapter. Lead naturally into the first definition or argument. Avoid opening problems, instructions to the reader, invented scenarios and rhetorical quizzes. Place examples and exercises later, where they clarify a specific idea.
 - Supply the definitions the reader needs, including those that the conversation took for granted or never introduced. Motivate each new concept. If an earlier chapter already defines it, refer back to the definition and briefly recall the relevant idea.
 - Specify the objects, assumptions and notation precisely. State the domain and codomain of a map, which variables are fixed, and which norm, topology or measure is in use whenever they matter. Use the same symbol for the same object throughout the book.
 - Give ample mathematical intuition. Explain why an idea matters, why a proposed approach is natural and how the different ideas fit together. Use an example, a counterexample or a labelled diagram in the text when it helps. Explain what the reader should notice and how it bears on the argument.

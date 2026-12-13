@@ -51,7 +51,7 @@ for line in sys.stdin:
             assert (turns == 1) == context["opening"]
             assert context["project_instructions"] == ("" if turns == 1 else "Study $x^2$.")
             assert context["current_chapter"]["id"] in ("projection", "coefficients")
-            answer = dict(reply="Where would you like to begin?" if turns == 1 else "What is $x^2$?",
+            answer = dict(book_chapter="", approach="Compare the two examples.", reply="Where would you like to begin?" if turns == 1 else "What is $x^2$?",
                           focus="kernel", skill="kernel", outcome="discussion", task="", evidence="",
                           insight="Consider an example.", resume="Test a new case.", phase="practice",
                           level=0, goal_updates=[], edge=False, teach=False, recall=False, review=False)
@@ -68,6 +68,10 @@ for line in sys.stdin:
         assert set(data["outputSchema"]["required"]) == set(answer)
         turn = str(turns)
         send(id=message["id"], result={"turn": {"id": turn}})
+        send(method="item/started", params=dict(threadId=thread, turnId=turn,
+             item=dict(type="commandExecution", command="never display this string")))
+        send(method="item/started", params=dict(threadId=thread, turnId=turn,
+             item=dict(type="agentMessage")))
         send(method="item/completed", params=dict(threadId=thread, turnId=turn,
              item=dict(type="agentMessage", text=json.dumps(answer))))
         send(method="turn/completed", params=dict(threadId=thread, turn=dict(id=turn, status="completed")))

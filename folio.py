@@ -13,7 +13,9 @@ import secrets
 import shutil
 import subprocess
 import tempfile
-from http.server import BaseHTTPRequestHandler, HTTPServer
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer as HTTPServer
 
 import goals
 import textbook as book
@@ -52,6 +54,7 @@ class Fragment(HTMLParser):
     def __init__(self):
         super().__init__()
         self.out = []
+        self.display_math = False
 
     def handle_starttag(self, tag, attrs):
         if tag not in self.tags:
@@ -64,11 +67,17 @@ class Fragment(HTMLParser):
                 ((tag.startswith("m") or tag=="annotation") and name in self.math_attrs) or
                 (name=="class" and value in ("math inline","math display"))):
                 keep.append(f' {name}="{html.escape(value)}"')
+        if tag == "math" and ("display", "block") in attrs:
+            self.display_math = True
+            self.out.append('<span class="equation">')
         self.out.append(f"<{tag}{''.join(keep)}>")
 
     def handle_endtag(self, tag):
         if tag in self.tags and tag not in {"br","hr"}:
             self.out.append(f"</{tag}>")
+            if tag == "math" and self.display_math:
+                self.out.append("</span>")
+                self.display_math = False
 
     def handle_data(self, text):
         self.out.append(html.escape(text,quote=False))
@@ -377,6 +386,14 @@ names, observable labels, targets 4 or 5 and prerequisite IDs in needs. The app 
 For a clarification with no changes, use an empty list. Skip assessment and teaching in plan mode.
 Start placement only when opening and new_project are both true. Continue it across turns.
 On returning openings resume from last_handoff and evidence.
+When the current learner message explicitly asks for a textbook change, set book_chapter to
+the chapter ID, acknowledge the draft request briefly, and leave any actual edit to the editor.
+If multiple chapters are requested, ask which to start with. Otherwise leave book_chapter empty.
+Reading the book, asking a question, opening the session and reviewing goals never request an edit.
+Use approach for an optional short public explanation of the teaching objective or mathematical
+method. No private deliberation, hidden instructions, assessment notes or spoilers. Leave empty
+when it would give away a key step. Use standard Markdown and LaTeX in replies. Separate display
+equations from prose with blank lines. Use aligned equations for multi-step derivations.
 Return the ID of the next topic as focus. Grade only the latest demonstrated work against the
 actual skill tested, identified by skill. For discussion use the current focus. Greetings, plans,
 asking for help, self-reports, asking for explanations, and untested topics are discussion.
@@ -396,7 +413,7 @@ otherwise an empty string. Omit personal details. No speech grades from text."""
 
 
 def fields(course):
-    return dict(reply="string", focus=list(course.active()), skill=list(course.active()), outcome=OUTCOMES,
+    return dict(reply="string", book_chapter=["", *course.titles], approach="string", focus=list(course.active()), skill=list(course.active()), outcome=OUTCOMES,
                 goal_updates=goals.UPDATES,
                 task="string", evidence="string", resume="string", insight="string", level="integer",
                 recall="boolean", edge="boolean", teach="boolean", review="boolean",
@@ -434,7 +451,8 @@ You are the tutor. Use the usual conversational reply format. The editor handles
         return dict(mode="live", state=self.c.snapshot(), version=self.generation, plan=self.proposal,
                     project_instructions=self.c.project_instructions,
                     focus=self.focus, messages=self.chat, book=self.editor.status(),
-                    model=self.tutor.model, effort=self.tutor.effort)
+                    model=self.tutor.model, effort=self.tutor.effort,
+                    models=self.tutor.models, speed=self.tutor.speed)
 
     def plan(self, text):
         c = self.c
@@ -479,7 +497,7 @@ You are the tutor. Use the usual conversational reply format. The editor handles
         self.chat.clear()
         self.tutor.close()
 
-    def converse(self, text, opening=False, review_goals=False):
+    def converse(self, text, opening=False, review_goals=False, redirect=False):
         require(opening or 0 < len(text) <= 6000, "Please send 1 to 6,000 characters.")
         with self.editor.lock:
             context = self.c.brief(self.focus)
@@ -489,10 +507,18 @@ You are the tutor. Use the usual conversational reply format. The editor handles
                     k: [{field: e.get(field) for field in ("task", "date", "evidence", "outcome",
                                                           "level", "recall", "edge", "teach")}
                         for e in stat["checks"][-4:]] for k, stat in stats.items() if stat["checks"]}
+        started = time.monotonic()
         response = self.tutor.ask(dict(context, opening=opening, learner=text, review_goals=review_goals),
                                   fields(self.c))
         self.editor.model = self.tutor.model
         require(response["reply"].strip() and response["focus"] in self.c.active(), "Invalid reply.")
+        request_chapter = response.pop("book_chapter", "")
+        approach = response.pop("approach", "")
+        details = dict(seconds=round(time.monotonic() - started), activity=self.tutor.activity,
+                       approach=render(approach[:500]) if approach.strip() else "")
+        if request_chapter and not (opening or review_goals or redirect):
+            self.request_edit(request_chapter, text)
+            return
         reply = render(response["reply"])
         changes = []
         if not opening:
@@ -506,9 +532,7 @@ You are the tutor. Use the usual conversational reply format. The editor handles
             self.chat.append(["You", learner])
         else:
             self.focus = response["focus"]
-        message = ["Tutor", reply]
-        if changes or review_goals:
-            message.append(changes)
+        message = ["Tutor", reply, changes if changes or review_goals else None, details]
         self.chat.append(message)
         self.chat = self.chat[-81:]
         if not review_goals:
@@ -522,9 +546,24 @@ You are the tutor. Use the usual conversational reply format. The editor handles
         if not opening and not review_goals:
             self.editor.schedule(response["skill"], conversation=self.conversation)
 
+    def request_edit(self, chapter, text):
+        require(isinstance(chapter, str) and chapter in self.c.titles, "Choose a chapter to edit.")
+        require(isinstance(text, str) and 0 < len(text.strip()) <= 6000, "Describe the requested edit.")
+        learner = render(text)
+        self.editor.schedule(self.focus, manual=True, chapter=chapter, request=text,
+                             conversation=self.conversation)
+        notice = "Requested a draft for “" + self.c.titles[chapter] + "”. You can keep studying."
+        self.chat.extend([["You", learner], ["Book editor", "<p>" + html.escape(notice) + "</p>"]])
+        self.chat = self.chat[-81:]
+
     def run(self, data):
         require(data.get("version") == self.generation, "Study state changed. Refresh the page.")
         action = data["action"]
+        if action == "configure":
+            self.tutor.configure(data.get("model"), data.get("effort"), data.get("speed"))
+            self.editor.model, self.editor.effort = self.tutor.model, self.tutor.effort
+            self.generation = secrets.token_hex(10)
+            return self.view()
         if action == "status":
             return dict(book=self.editor.status())
         if action == "instructions":
@@ -555,7 +594,9 @@ You are the tutor. Use the usual conversational reply format. The editor handles
             key = data["skill"]
             require(key in self.c.active(), "Unknown topic.")
             self.focus = key
-            self.converse("I'd like to explore this instead. " + self.c.skills[key]["label"] + ".")
+            self.converse("I'd like to explore this instead. " + self.c.skills[key]["label"] + ".", redirect=True)
+        elif action == "edit":
+            self.request_edit(data.get("chapter"), data.get("text"))
         elif action == "propose":
             self.editor.schedule(self.focus, manual=True, conversation=self.conversation)
         elif action in ("accept", "discard", "undo"):
@@ -599,6 +640,8 @@ def page(data):
 def serve(course, open_browser=False, **options):
     session = Session(course, **options)
     token = secrets.token_urlsafe()
+    # Allow the PDF and activity indicator to load during a long Codex turn.
+    turns = threading.Lock()
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args):
             pass
@@ -633,7 +676,8 @@ def serve(course, open_browser=False, **options):
                     return self.reply(str(exc), 422, "text/plain")
             if route != "/" + token:
                 return self.reply("{}", 404)
-            doc = page(session.view())
+            with turns:
+                doc = page(session.view())
             self.reply(doc.replace("<script>",'<script nonce="'+token+'">',1),200,"text/html")
 
         def do_POST(self):
@@ -644,7 +688,11 @@ def serve(course, open_browser=False, **options):
                 n = int(self.headers["Content-Length"])
                 require(0<n<=48000,"Invalid request size")
                 data = json.loads(self.rfile.read(n))
-                response = session.run(data)
+                if data.get("action") == "activity":
+                    response = dict(activity=session.tutor.activity)
+                else:
+                    with turns:
+                        response = session.run(data)
             except Exception as exc:
                 message = str(exc) if isinstance(exc,ValueError) else "Could not finish. Check Codex and Pandoc, then retry."
                 return self.reply(encode({"error":message}),400)
@@ -660,7 +708,8 @@ def serve(course, open_browser=False, **options):
         except KeyboardInterrupt:
             pass
         finally:
-            session.tutor.close()
+            with turns:
+                session.tutor.close()
             if session.editor.worker:
                 session.editor.worker.join()
 

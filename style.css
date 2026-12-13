@@ -218,7 +218,7 @@ main.study {
 .thinking,
 .welcome,
 .plan {
-  width: min(760px, 100% - 2 * var(--pad));
+  width: min(736px, 100% - 2 * var(--pad));
   margin-inline: auto;
 }
 .context {
@@ -280,8 +280,8 @@ main.study {
   padding: 14px 0 8px;
 }
 .message {
-  font-size: 16.5px;
-  line-height: 1.68;
+  font-size: 16px;
+  line-height: 1.75;
   margin-bottom: 32px;
   overflow-wrap: anywhere;
 }
@@ -298,7 +298,7 @@ main.study {
 .message.user {
   width: fit-content;
   max-width: min(570px, 78%);
-  margin-right: max(var(--pad), (100% - 760px)/2);
+  margin-right: max(var(--pad), (100% - 736px)/2);
   padding: 11px 18px;
   border-radius: 22px;
   background: var(--surface);
@@ -338,28 +338,39 @@ main.study {
   padding: 7px 14px 7px 0;
   text-align: left;
 }
-.message p,
-.message li {
-  max-width: 100%;
+.message p { margin: 0.95em 0; }
+.message li { margin: 0.35em 0; }
+.message li > p { margin: 0.4em 0; }
+.message { overflow-x: auto; }
+.message h1 { font-size: 1.38em; }
+.message h2 { font-size: 1.22em; }
+.message h3 { font-size: 1.08em; }
+.equation {
+  display: block;
+  margin: 1.15em 0;
+  padding: 0.3em 0.15em;
   overflow-x: auto;
+  overflow-y: hidden;
 }
+.equation:first-child { margin-top: 0; }
+.equation:last-child { margin-bottom: 0; }
 .message ul,
 .message ol {
   padding-left: 1.5em;
 }
 math {
   font-family: "Folio Math", "Latin Modern Math", math;
-  font-size: 1.15em;
+  font-size: 1.1em;
   font-weight: 400;
   font-style: normal;
 }
 math[display="block"] {
   display: block math;
   text-align: center;
-  font-size: 1.23em;
-  margin: 1em auto;
-  overflow-x: auto;
-  padding: 6px 0;
+  font-size: 1.17em;
+  width: max-content;
+  max-width: none;
+  margin: 0 auto;
 }
 .actions {
   padding: 10px 0 max(10px, env(safe-area-inset-bottom));
@@ -641,7 +652,7 @@ main.book {
   }
 }
 
-#preferences {
+#preferences, #model-dialog {
   background: var(--bg);
   color: var(--ink);
   border: 1px solid var(--line);
@@ -651,7 +662,7 @@ main.book {
   overflow-wrap: anywhere;
   box-shadow: 0 20px 70px #0003;
 }
-#preferences::backdrop {
+#preferences::backdrop, #model-dialog::backdrop {
   background: #0006;
 }
 #preferences h2 {
@@ -690,4 +701,87 @@ main.book {
 }
 .settings-actions button {
   margin: 0;
+}
+
+/* Study layout. Keep the reading pane mounted when the transcript changes. */
+body:has(.study) #workspace {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+main.study { min-width: 0; }
+body.reading { --pad: clamp(14px, 2.4vw, 36px); }
+body.reading .hint, body.reading .context .sub { display: none; }
+.context-actions, .quick, .editor-line, #reader-actions, .reader-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.context-actions { gap: 7px; }
+.context-actions button { margin: 0; }
+#reader-toggle { padding: 7px 12px; white-space: nowrap; }
+#reader-toggle[aria-pressed="true"] { background: var(--surface); }
+#reader:not([hidden]) {
+  display: flex;
+  flex: 0 0 47%;
+  flex-direction: column;
+  min-width: 0;
+  border-left: 1px solid var(--line);
+}
+.reader-top, #reader-actions { padding: 10px 18px; font-size: 14px; }
+.reader-top a { margin-left: auto; }
+.reader-top button { margin: 0; padding: 1px 8px; font-size: 20px; border: none; }
+#reader-pdf { flex: 1; width: 100%; min-height: 0; border: 0; }
+#reader-actions { flex-wrap: wrap; gap: 8px 16px; }
+#reader-actions:empty { display: none; }
+#reader-actions button { margin: 0; }
+.draft-summary { flex: 1 0 100%; max-height: 12vh; overflow: auto; }
+.busy button[data-do="reader"] { opacity: 1; pointer-events: auto; }
+.editor-line { margin: 0 8px 10px; font-size: 14px; }
+select {
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  border-radius: 10px;
+  padding: 8px 10px;
+  min-width: 0;
+}
+.editor-line select { flex: 1; }
+.tools { flex-wrap: wrap; row-gap: 4px; }
+.tools .link { color: var(--muted); }
+.tools .link:hover { color: var(--ink); }
+.model-button { margin-left: auto !important; }
+#model-dialog { width: min(420px, 94vw); }
+#model-dialog label { font-size: 14px; font-weight: 500; }
+#model-dialog select { display: block; width: 100%; margin: 4px 0 12px; }
+#model-dialog p { font-size: 14px; color: var(--muted); }
+.activity { color: var(--muted); font-size: 14px; margin-bottom: 14px; }
+.activity summary { width: fit-content; }
+.activity[open] { padding-left: 12px; border-left: 2px solid var(--line); }
+.activity[open] summary { margin-bottom: 6px; }
+.thinking { padding: 0 0 22px; }
+#live-stage { display: inline-block; animation: pulse 1.6s ease-in-out infinite alternate; }
+@keyframes pulse { to { opacity: .6; } }
+@media (prefers-reduced-motion: reduce) { #live-stage { animation: none; } }
+
+@media (max-width: 1000px) {
+  .reading .context { flex-wrap: wrap; gap: 6px; }
+  .reading .context h1 { font-size: 15px; }
+  .reading .context-actions { margin-left: auto; }
+}
+@media (max-width: 800px) {
+  .context { gap: 6px; flex-wrap: wrap; }
+  .context-actions { margin-left: auto; }
+  #reader-toggle { font-size: 13px; }
+  .reading #workspace { flex-direction: column-reverse; }
+  #reader:not([hidden]) { flex-basis: 39%; min-height: 0; border-left: none; border-bottom: 1px solid var(--line); }
+  .reader-top, #reader-actions { padding: 4px 12px; }
+  .reading .context { display: none; }
+  .reading #reader-actions { max-height: 11dvh; overflow: auto; }
+  .reading .thread { padding-top: 10px; }
+  .reading textarea { max-height: 12dvh; }
+  .reading .actions { padding-top: 4px; }
+  .quick { gap: 10px; }
+  .model-button { font-size: 12px !important; }
 }

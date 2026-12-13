@@ -8,7 +8,10 @@ const data = JSON.parse(code.match(/const D=(.+);/)[1]);
 
 function page(source, fetch) {
   const elements = {}, listeners = {};
-  const get = (id) => elements[id] ??= {focus(){}, scrollIntoView(){}};
+  const get = (id) => elements[id] ??= {
+    focus(){}, scrollIntoView(){}, showModal(){}, close(){},
+    setAttribute(k,v){this[k]=v;}, getAttribute(k){return this[k];}
+  };
   const ctx = {
     document: {getElementById: get, body: {classList: {toggle(){}}},
       addEventListener: (name, fn) => listeners[name] = fn},
@@ -16,7 +19,7 @@ function page(source, fetch) {
     clearTimeout, setTimeout, fetch
   };
   vm.runInNewContext(source, ctx);
-  return {act: ctx.act, content: () => get("app").innerHTML, listeners};
+  return {get, act: ctx.act, content: () => get("app").innerHTML, listeners};
 }
 
 async function main() {
@@ -85,6 +88,48 @@ async function main() {
   live.act("progress");
   assert.match(live.content(), /Recent skill changes/);
   assert.match(live.content(), /Check uniqueness/);
-  console.log("PASS offline choices, PDF, progress, live opening and topic changes");
+  const readerData = {...data, messages: [["Tutor", "Ready.", null,
+    {activity:["Thinking","Writing a response"],seconds:4,approach:"<p>Compare directions.</p>"}]],
+    model:"example", effort:"high", speed:"default", models:[{id:"example", name:"Example",
+      efforts:["low","high"],tiers:[{id:"priority",name:"Fast"}]}]};
+  const reader = page(code.replace(/const D=.+;/, () => "const D=" + JSON.stringify(readerData) + ";"),
+    async (_, {body}) => {
+      const req = JSON.parse(body);
+      if (req.action === "edit") {
+        assert.equal(req.text, "Clarify this definition.");
+        assert.equal(req.chapter, "projection");
+        readerData.book = {...readerData.book, proposal:{id:"sample", summary:"New draft"}};
+      } else if (req.action === "configure") {
+        assert.equal(req.speed,"priority");
+        readerData.speed = req.speed;
+      } else throw Error("Unexpected action " + req.action);
+      return {ok:true,json:async()=>readerData};
+    });
+  assert.match(reader.content(), /Worked for 4s/);
+  reader.act("reader");
+  const pdf = reader.get("reader-pdf");
+  assert.match(pdf.src, /book\.pdf/);
+  const type = value => reader.listeners.input({target:{id:"draft",value}});
+  type("My unfinished answer");
+  reader.act("edit-book");
+  reader.listeners.change({target:{id:"edit-chapter",value:"projection"}});
+  type("Clarify this definition.");
+  await reader.act("send");
+  assert.match(reader.content(), /My unfinished answer/);
+  assert.match(reader.content(), /Review draft/);
+  reader.act("review-draft");
+  assert.match(pdf.src, /draft\.pdf/);
+  reader.act("toggle");
+  assert.match(pdf.src, /book\.pdf/);
+  reader.get("model-choice").value = "example";
+  reader.act("models");
+  assert.match(reader.get("speed-choice").innerHTML,/Fast/);
+  reader.get("speed-choice").value = "priority";
+  reader.get("effort-choice").value = "high";
+  await reader.act("apply-model");
+  assert.match(reader.content(), /high · Fast/);
+  reader.act("reader");
+  assert.equal(reader.get("reader").hidden, true);
+  console.log("PASS chat, reading pane, draft requests, models, PDF and progress");
 }
 main().catch(e => {console.error(e); process.exitCode = 1;});

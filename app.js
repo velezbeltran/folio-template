@@ -117,12 +117,122 @@ function proposal() {
     ${btn("approve", "Accept map and begin", "primary")}</section>`;
 }
 
+let reading = false, editing = false, editChapter = "";
+let savedAnswer = "", editText = "";
+let activityTimer, turnStart;
+let stage = "Thinking";
+
+function pdfURL(isDraft) {
+  if (demo) return "least-squares.pdf";
+  return location.pathname + (isDraft ? "/draft.pdf" : "/book.pdf") +
+    "?v=" + (isDraft ? book.proposal?.id || book.revision : book.revision);
+}
+
+// Keep the PDF separate so a new reply doesn't reset the page or zoom.
+function syncReader() {
+  const show = reading && view === "study" && !state.meta.planning;
+  $("reader").hidden = !show;
+  document.body.classList.toggle("reading", show);
+  $("reader-toggle")?.setAttribute?.("aria-pressed", String(show));
+  if (!show) return;
+  const isDraft = Boolean(preview && book.proposal);
+  const url = pdfURL(isDraft);
+  const frame = $("reader-pdf");
+  if (frame.getAttribute("src") !== url) frame.setAttribute("src", url);
+  $("reader-link").href = url;
+  $("reader-title").textContent = isDraft ? "Draft" : "Textbook";
+  $("reader-actions").innerHTML = demo ? "" : book.proposal
+    ? `<div class="draft-summary">${esc(book.proposal.summary)}</div>` +
+      btn("toggle", isDraft ? "Current PDF" : "Preview draft") +
+      btn("accept", "Accept edit", "primary") + btn("discard", "Discard", "link")
+    : book.busy ? esc(book.message) : btn("edit-book", editing ? "Cancel edit" : "Request an edit", "link") +
+      (book.undo ? btn("undo", "Undo last edit", "link") : "");
+}
+
+function option(value, text, selected) {
+  return `<option value="${esc(value)}" ${value === selected ? "selected" : ""}>${esc(text)}</option>`;
+}
+
+function modelDetails() {
+  const model = D.models.find(m => m.id === $("model-choice").value);
+  if (!model) return;
+  const effort = model.efforts.includes(D.effort) ? D.effort : model.default;
+  $("effort-choice").innerHTML = model.efforts.map(e =>
+    option(e, e === "xhigh" ? "Extra high" : e[0].toUpperCase() + e.slice(1), effort)).join("");
+  const tiers = [{id:"default", name:"Standard"}, ...model.tiers];
+  $("speed-choice").innerHTML = tiers.map(t =>
+    option(t.id, t.name, model.id === D.model ? D.speed : "default")).join("");
+  $("speed-choice").disabled = !model.tiers.length;
+  describeSpeed();
+}
+
+function describeSpeed() {
+  const model = D.models.find(m => m.id === $("model-choice").value);
+  const tier = model.tiers.find(t => t.id === $("speed-choice").value);
+  $("speed-help").textContent = tier ? [tier.description, "Faster speeds may use more of your allowance."].filter(Boolean).join(" ") :
+    model.tiers.length ? "Standard speed uses the regular service tier." : "Codex lists only standard speed for this model.";
+}
+
+function activityLine(detail) {
+  if (!detail) return "";
+  const label = detail.seconds ? "Worked for " + detail.seconds + "s" : "Worked for less than a second";
+  const events = [...new Set(detail.activity || [])].filter(s=>s !== "Thinking").join(" · ");
+  if (!events && !detail.approach) return `<div class="activity">${esc(label)}</div>`;
+  return `<details class="activity"><summary>${esc(label)}</summary>${events ? `<div>${esc(events)}</div>` : ""}${detail.approach || ""}</details>`;
+}
+
+function watchTurn() {
+  const started = turnStart = Date.now();
+  const tick = async () => {
+    if (started !== turnStart) return;
+    const status = $("live-stage");
+    if (status) status.textContent = stage + " · " + Math.floor((Date.now()-started)/1000) + "s";
+    try {
+      const result = await send("activity");
+      if (started !== turnStart) return;
+      stage = result.activity?.at(-1) || stage;
+    } catch { /* The main request reports any connection error. */ }
+    if (started === turnStart) activityTimer = setTimeout(tick, 1000);
+  };
+  activityTimer = setTimeout(tick, 1000);
+}
+
+function toggleEdit() {
+  if (!editing && (book.busy || book.proposal)) {
+    reading = true;
+    syncReader();
+    $("notice").textContent = book.message;
+    return;
+  }
+  if (editing) {
+    editText = draft;
+    draft = savedAnswer;
+    editing = false;
+  } else {
+    savedAnswer = draft;
+    draft = editText;
+    editing = true;
+    editChapter = state.meta.skills.find(s=>s.id === focus)?.chapter || state.chapters[0].id;
+  }
+  paint();
+  $("draft").focus({preventScroll:true});
+}
+
+function studyBookTools() {
+  if (editing) return `<div class="editor-line">
+    <label for="edit-chapter">Edit</label>
+    <select id="edit-chapter">${state.chapters.map((c,i)=>option(c.id,(i+1)+". "+c.title,editChapter)).join("")}</select>
+    ${btn("edit-book","Cancel","link")}</div>`;
+  if (book.proposal) return btn("review-draft","Review draft","link");
+  if (book.busy) return tiny("Editing…");
+  return btn("edit-book","Edit book","link");
+}
 function study() {
   const planning = state.meta.planning;
   const transcript = messages
     .map(
-      ([role, text, changes]) =>
-        `<article aria-label="${esc(role)}" class="message ${role === "You" ? "user" : ""}">${text}${goalChanges(changes)}</article>`,
+      ([role, text, changes, detail]) =>
+        `<article aria-label="${esc(role)}" class="message ${role === "You" ? "user" : ""}">${activityLine(detail)}${role === "Book editor" ? tiny(role) : ""}${text}${goalChanges(changes)}</article>`,
     )
     .join("");
   let composer;
@@ -134,14 +244,14 @@ function study() {
         btn("example", "Let's try an example", "primary") +
         btn("intuition", "Start with the geometry");
   } else {
-    composer = `<form id="composer">
+    composer = `${editing ? studyBookTools() : ""}<form id="composer">
       <textarea id="draft" rows="1" maxlength="6000" aria-label="Your message"
-        placeholder="${planning ? "Describe what you want to master" : "Ask anything or work through an idea"}">${esc(draft)}</textarea>
-      <button type="submit" aria-label="Send message" title="Send message" id="send" class="primary" ${!draft.trim() || busy ? "disabled" : ""}>
+        placeholder="${editing ? "Describe the change you want in this chapter" : planning ? "Describe what you want to master" : "Ask anything or work through an idea"}">${esc(draft)}</textarea>
+      <button type="submit" aria-label="${editing ? "Request draft" : "Send message"}" title="${editing ? "Request draft" : "Send message"}" id="send" class="primary" ${!draft.trim() || busy ? "disabled" : ""}>
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button></form>
-      <div class="tools">${planning ? tiny("Project setup") : goalButton()}
-      <span class="hint">$…$ for math · Shift + Enter for a new line</span>
-      <span>${esc(D.model)} · ${esc(D.effort)}</span></div>`;
+      <div class="tools">${planning ? tiny("Project setup") : editing ? tiny("Draft for review") : `<div class="quick">${goalButton()}<span id="editor-action">${studyBookTools()}</span></div>`}
+      <span class="hint">$…$ for math</span>
+      ${btn("models", [D.model, D.effort, D.models?.find(m=>m.id===D.model)?.tiers.find(t=>t.id===D.speed)?.name].filter(Boolean).join(" · ") + " ⌄", "model-button link")}</div>`;
   }
   const current = state.meta.skills.find((s) => s.id === focus);
   const intro =
@@ -161,20 +271,15 @@ function study() {
     </aside></details>`;
   return `<div class="dialogue column">
       <div class="context"><div><h1>${esc(state.meta.title)}</h1>
-      <div class="sub">${planning ? "Build your skill map" : esc(area.name)}</div></div>${menu}</div>
+      <div class="sub">${planning ? "Build your skill map" : esc(area.name)}</div></div><div class="context-actions">${planning ? "" : '<button id="reader-toggle" type="button" data-do="reader" aria-controls="reader">Read alongside</button>'}${menu}</div></div>
       <div class="thread" aria-live="polite">${intro}${transcript}${planning ? proposal() : ""}
-        ${busy ? '<div class="thinking" role="status">Thinking…</div>' : ""}</div>
+        ${busy ? '<div class="thinking" role="status"><span id="live-stage">Thinking…</span></div>' : ""}</div>
       <div class="actions">${composer}</div></div>`;
 }
 
 function bookPage() {
   const showingDraft = preview && book.proposal;
-  const url = demo
-    ? "least-squares.pdf"
-    : location.pathname +
-      (showingDraft ? "/draft.pdf" : "/book.pdf") +
-      "?v=" +
-      book.revision;
+  const url = pdfURL(showingDraft);
   const review = book.proposal
     ? `<p>${esc(book.proposal.summary)}</p>${btn("toggle", showingDraft ? "Show current PDF" : "Preview draft")}
      ${btn("accept", "Accept edit", "primary")}${btn("discard", "Discard", "link")}`
@@ -330,6 +435,7 @@ function paint() {
       ),
     )
     .join("");
+  const previous = document.querySelector?.(".thread")?.scrollTop;
   $("app").className = view;
   $("app").innerHTML = { study, book: bookPage, progress: mastery }[view]();
   if (view === "study" && !demo) {
@@ -337,6 +443,9 @@ function paint() {
     resizeDraft($("draft"));
   }
   document.body.classList.toggle("busy", busy);
+  syncReader();
+  const thread = document.querySelector?.(".thread");
+  if (thread && previous != null) thread.scrollTop = previous;
 }
 
 function resizeDraft(el) {
@@ -379,10 +488,14 @@ function monitor() {
     if (busy) return monitor();
     try {
       const update = await send("status");
-      if (busy) return;
+      if (busy) return monitor();
       book = update.book;
       if (!book.busy) {
         if (view === "book") paint();
+        if (view === "study") {
+          if ($("editor-action")) $("editor-action").innerHTML = studyBookTools();
+          syncReader();
+        }
         if ($("bookState")) $("bookState").innerHTML = bookInfo();
         $("notice").textContent = book.message;
       }
@@ -396,6 +509,8 @@ function monitor() {
 
 async function request(action, params = {}) {
   busy = true;
+  const tutorTurn = ["turn", "start", "goals", "focus"].includes(action);
+  if (tutorTurn) { stage = "Thinking"; watchTurn(); }
   if (["goals", "focus"].includes(action)) view = "study";
   $("notice").textContent =
     view === "study"
@@ -412,12 +527,22 @@ async function request(action, params = {}) {
     draft = "";
   }
   paint();
-  if (view === "study") showLatest();
+  if (view === "study" && tutorTurn) {
+    showLatest();
+    const thread = document.querySelector?.(".thread");
+    if (thread && action === "turn") thread.scrollTop = thread.scrollHeight;
+  }
   try {
     const result = await send(action, params);
     ({ state, version, focus, messages, book, plan } = result);
-    D.model = result.model;
-    preview = false;
+    for (const key of ["model","models","effort","speed"]) D[key] = result[key];
+    if (action === "edit" || (action === "turn" && messages.at(-1)?.[0] === "Book editor")) {
+      reading = true;
+      preview = false;
+      if (editing) { draft = savedAnswer; editText = ""; editing = false; }
+    }
+    if (action === "reset") { editing = false; savedAnswer = ""; editText = ""; }
+    if (!book.proposal) preview = false;
     const changes = messages.at(-1)?.[2];
     $("notice").textContent =
       ["turn", "goals", "focus"].includes(action) && changes?.length
@@ -435,9 +560,11 @@ async function request(action, params = {}) {
     $("notice").textContent = e.message;
   } finally {
     busy = false;
+    turnStart = null;
+    clearTimeout(activityTimer);
     paint();
     monitor();
-    showLatest();
+    if (tutorTurn || action === "edit") showLatest();
     if (view === "study" && !demo) {
       $("draft").focus({ preventScroll: true });
     }
@@ -480,6 +607,11 @@ function act(action) {
     showLatest();
     return;
   }
+  if (action === "reader") {
+    reading = !reading;
+    syncReader();
+    return;
+  }
   if (busy) return;
   if (demo) {
     if (action === "restart") {
@@ -493,6 +625,29 @@ function act(action) {
     showLatest();
     return;
   }
+  if (["models","edit-book"].includes(action) && D.speed === undefined) {
+    $("notice").textContent = "Restart Folio to load the updated tutor controls.";
+    return;
+  }
+  if (action === "models") {
+    if (!D.models?.length) {
+      $("notice").textContent = "Model choices load when Codex connects.";
+      return;
+    }
+    $("model-choice").innerHTML = D.models.map(m => option(m.id, m.name, D.model)).join("");
+    modelDetails();
+    $("model-dialog").showModal();
+    return;
+  }
+  if (action === "cancel-model") return $("model-dialog").close();
+  if (action === "apply-model") {
+    $("model-dialog").close();
+    return request("configure",{model:$("model-choice").value,effort:$("effort-choice").value,speed:$("speed-choice").value});
+  }
+  if (action === "review-draft") {
+    reading = true; preview = true; syncReader(); return;
+  }
+  if (action === "edit-book") return toggleEdit();
   if (action === "settings") {
     const menu = document.querySelector(".menu[open]");
     if (menu) menu.open = false;
@@ -507,13 +662,17 @@ function act(action) {
   if (action === "cancel-settings") return $("preferences").close();
   if (action === "toggle") {
     preview = !preview;
-    paint();
+    if (view === "study") syncReader();
+    else paint();
     return;
   }
   if (action.startsWith("focus/"))
     return request("focus", { skill: action.slice(6) });
-  if (action === "send")
-    return draft.trim() && request("turn", { text: draft });
+  if (action === "send") {
+    if (!draft.trim()) return;
+    if (editing) return request("edit",{chapter:editChapter,text:draft});
+    return request("turn", { text: draft });
+  }
   return request(action);
 }
 function closeMenu(e) {
@@ -537,6 +696,11 @@ document.addEventListener(
 document.addEventListener("submit", (e) => {
   e.preventDefault();
   act("send");
+});
+document.addEventListener("change", (e) => {
+  if (e.target.id === "model-choice") modelDetails();
+  if (e.target.id === "speed-choice") describeSpeed();
+  if (e.target.id === "edit-chapter") editChapter = e.target.value;
 });
 document.addEventListener("input", (e) => {
   if (e.target.id === "draft") {

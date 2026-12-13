@@ -100,6 +100,9 @@ def check(root, url, handler):
         info = result["book"]
         assert result["model"] == "gpt-6.3-astra"
         if action == "start":
+            assert result["speed"] == "default" and result["models"]
+            assert request("activity")["activity"][-2:] == ["Running a command", "Writing a response"]
+            assert "never display this string" not in json.dumps(result)
             assert not (chapter.parents[1] / "history.jsonl").read_bytes()
         else:
             assert result["state"]["resume"] == "Test a new case."

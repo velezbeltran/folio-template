@@ -14,7 +14,30 @@
   <div id="mode"></div>
 </header>
 <div id="notice" role="status"></div>
-<main id="app"></main>
+<div id="workspace">
+  <main id="app"></main>
+  <section id="reader" aria-label="Book beside chat" hidden>
+    <div class="reader-top">
+      <strong id="reader-title">Textbook</strong>
+      <a id="reader-link" target="_blank" rel="noopener">Open PDF ↗</a>
+      <button type="button" data-do="reader" aria-label="Close book" title="Close book">×</button>
+    </div>
+    <iframe id="reader-pdf" title="Textbook alongside chat"></iframe>
+    <div id="reader-actions"></div>
+  </section>
+</div>
+<dialog id="model-dialog" aria-labelledby="model-title">
+  <h2 id="model-title">Tutor settings</h2>
+  <p>Changes apply from your next message in this session.</p>
+  <label for="model-choice">Model</label><select id="model-choice"></select>
+  <label for="effort-choice">Reasoning effort</label><select id="effort-choice"></select>
+  <label for="speed-choice">Speed</label><select id="speed-choice"></select>
+  <p id="speed-help"></p>
+  <div class="settings-actions">
+    <button type="button" data-do="cancel-model">Cancel</button>
+    <button type="button" data-do="apply-model" class="primary">Apply</button>
+  </div>
+</dialog>
 <dialog id="preferences" aria-labelledby="settings-title" aria-describedby="settings-help">
   <h2 id="settings-title">Project instructions</h2>
   <p id="settings-course"></p>

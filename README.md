@@ -4,6 +4,14 @@ Folio is a single-learner study app. Your signed-in Codex CLI runs a conversatio
 
 GitHub Pages serves only **Coming soon** from `docs/`. The public repository contains the reusable app and fictional examples. Keep personal courses outside this repository or in its ignored `courses/` directory. Never put a course, PDF or walkthrough in `docs/`.
 
+## Study with the book
+
+Select **Read alongside** to keep the PDF beside the conversation. On narrow screens the book sits above chat. The reader keeps its page while you type and send answers. Use **Book** for a larger view and the LaTeX diff.
+
+Ask for a chapter change in chat or choose **Edit book** below the message box to pick a chapter and send a precise instruction. Folio keeps your unfinished answer while you compose an edit. Requests create a draft for one chapter at a time. Select **Review draft**, compare it with the current PDF and accept or discard the change. An edit request earns no points.
+
+Click the model name below the message box to choose a model, reasoning effort and speed for the session. Choices come from your local Codex catalog. Faster tiers can consume more of your allowance. Speed applies to tutor replies. The editor uses the selected model and effort at its usual speed. A live indicator shows elapsed time and available activity labels. Expand the timing above a reply to see the tutor’s teaching objective when available. Private reasoning and raw tool outputs stay out of the interface.
+
 ## Start locally
 
 Use Python 3.10+, Pandoc 3, a current Codex CLI with `app-server --stdio` and pdfLaTeX. Install the TeX Live lm-math package for Latin Modern Math in chat. Folio embeds latinmodern-math.otf from TeX Live locally using kpsewhich. When unavailable, the browser uses an installed math font. Check `codex login status` and run `codex login` if needed.
