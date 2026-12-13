@@ -29,15 +29,18 @@ for line in sys.stdin:
         assert data["sandbox"] == "read-only" and data["ephemeral"]
         assert data["approvalPolicy"] == "never"
         assert data["model"] == "gpt-6.3-astra"
-        editor = "textbook editor" in data["developerInstructions"]
-        if editor:
-            assert "Arnold" in data["developerInstructions"] and "Williams" in data["developerInstructions"]
+        editor = data["developerInstructions"].startswith("You are the textbook editor.")
+        assert "Arnold" in data["developerInstructions"] and "Williams" in data["developerInstructions"]
         send(id=message["id"], result={"thread": {"id": thread}, "model": data["model"]})
     elif method == "turn/start":
         assert data["threadId"] == thread and data["effort"] == "high"
         context = json.loads(data["input"][0]["text"])
         turns += 1
         if editor:
+            assert context["conversation"][-1]["learner"] == "Study $x^2$."
+            assert context["conversation"][-1]["tutor"] == "What is $x^2$?"
+            assert "projection" in context["other_chapters"]
+            assert "picture" in context["environments"]
             answer = dict(latex=context["chapter"]+"\nAn added observation.\n", summary="Added an observation.")
         else:
             assert (turns == 1) == context["opening"]

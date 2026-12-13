@@ -47,7 +47,7 @@ This context informs the first suggestion. Progress keeps it separate from verif
 
 ## Book updates
 
-After four learner turns with something useful to review, a separate Codex thread considers the relevant chapter, its neighbours, the notation and study evidence. It may leave the text unchanged. Automatic revisions must preserve labels and pass a PDF build. Book shows the latest diff and an undo action. A compile checks layout and references. Review mathematical correctness yourself.
+After four learner turns with something useful to review, a separate Codex thread reviews the relevant chapter, other chapters, notation, study evidence and the recent exchange. Both tutor and editor use the exposition guidelines in [BOOK_GUIDE.md](BOOK_GUIDE.md). The editor receives up to 12 recent exchanges from the current conversation (40,000 characters total, at most 9,000 per tutor reply), plus up to 32,000 characters of related chapters. New conversation clears this in-memory context. Only compact study records and revision history carry over. It may leave the text unchanged. Automatic revisions must preserve labels and pass a PDF build. Book shows the latest diff and an undo action. A compile checks layout and references. Review mathematical correctness yourself.
 
 Use `--edit-every 8` for a longer interval or `--edit-every 0` for manual updates only. The course setting is `edit_every`. **Request an edit** lets you preview a draft PDF and accept or discard the change. The editor saves revisions in `.folio/`. The working PDF is `book.pdf` inside the course. Run `python3 folio.py book my-course` to rebuild it after a manual change.
 

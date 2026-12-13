@@ -12,7 +12,8 @@ ROOT = Path(__file__).resolve().parent
 ID = r"[a-z][a-z0-9-]*"
 HEADING = re.compile(r"^\\(chapter|section|subsection|subsubsection)\{([^{}\n]+)\}\s*\\label\{("+ID+r")\}", re.M)
 LABEL = re.compile(r"\\label\{("+ID+r")\}")
-COMMANDS = set("""chapter section subsection subsubsection label ref eqref hyperref pageref
+COMMANDS = set("""put line circle vector qbezier makebox
+chapter section subsection subsubsection label ref eqref hyperref pageref
 textbf textit emph textsf texttt textsc textnormal textrm footnote ldots dots cdots vdots ddots
 item tightlist par smallskip medskip noindent text quote qedhere tag nonumber notag
 alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa lambda mu nu xi
@@ -31,7 +32,7 @@ cong propto neq ne leq le geq ge ll gg prec succ to mapsto rightarrow leftarrow 
 Rightarrow Leftarrow leftrightarrow Leftrightarrow Longleftrightarrow Longrightarrow implies
 iff downarrow uparrow quad qquad enspace mathrel mathbin boxed cancel angle triangle parallel
 textbackslash textasciitilde textasciicircum textendash textemdash""".split())
-ENVIRONMENTS = set("""theorem lemma proposition corollary definition example exercise proof remark
+ENVIRONMENTS = set("""picture center theorem lemma proposition corollary definition example exercise proof remark
 itemize enumerate description quote equation equation* align align* aligned gather gather* cases
 matrix pmatrix bmatrix vmatrix Vmatrix smallmatrix split""".split())
 

@@ -269,6 +269,23 @@ class CourseTests(unittest.TestCase):
         self.assertEqual((self.folder/"book.pdf").read_bytes(), b"%PDFnew")
 
 
+    def test_editor_reads_recent_exchange_without_persisting_chat(self):
+        s = f.Session(self.c, interval=2)
+        with patch.object(s.tutor, "ask", side_effect=[
+            reply(reply="Compare the two directions."), reply(reply="How would you choose the scale?")]), \
+                patch("editor.draft", return_value=dict(latex="", summary="Already clear.")) as edit:
+            for question in ("What is a direction?", "Why compare the scales?"):
+                s.run(dict(action="turn", text=question, version=s.generation))
+            s.editor.worker.join(5)
+            payload = edit.call_args.args[0]
+            self.assertEqual(payload["conversation"][0]["learner"], "What is a direction?")
+            self.assertEqual(payload["conversation"][1]["tutor"], "How would you choose the scale?")
+            self.assertIn("coefficients", payload["other_chapters"])
+            self.assertNotIn("What is a direction?", self.c.log.read_text())
+            s.run(dict(action="reset", version=s.generation))
+            self.assertEqual(s.conversation, [])
+            self.assertEqual(len(payload["conversation"]), 2)
+
     def test_legacy_import(self):
         path = self.root / "legacy"
         (path / "book").mkdir(parents=True)

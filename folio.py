@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import goals
 import textbook as book
 from codex_session import Codex, MODEL, EFFORT
-from editor import Editor
+from editor import Editor, book_guide
 from mastery import OUTCOMES, overview
 
 ROOT = Path(__file__).resolve().parent
@@ -363,8 +363,14 @@ class Session:
         self.c = course
         self.focus = self.resume_focus()
         self.chat = []
+        self.conversation = []
         self.generation = secrets.token_hex(10)
-        self.tutor = Codex(TEACH + goals.INSTRUCTIONS, model, effort)
+        guidance = book_guide().partition("## LaTeX")[0].partition("\n")[2]
+        self.tutor = Codex(TEACH + goals.INSTRUCTIONS + """
+Use the following editorial principles when explaining ideas and preparing textbook insights.
+Identify missing definitions, key intermediate algebra and how one might discover the proof.
+You are the tutor. Use the usual conversational reply format. The editor handles LaTeX separately.
+""" + guidance, model, effort)
         every = course.meta.get("edit_every", 4) if interval is None else interval
         require(type(every) is int and every >= 0, "Choose a nonnegative editor interval.")
         self.editor = Editor(course, model, effort, every)
@@ -413,8 +419,16 @@ class Session:
             message.append(changes)
         self.chat.append(message)
         self.chat = self.chat[-81:]
+        if not review_goals:
+            # Keep the original mathematics in memory. Do not persist a raw transcript.
+            self.conversation.append(dict(learner=text, tutor=response["reply"][:9000],
+                                          skill=response["skill"]))
+            self.conversation = self.conversation[-12:]
+            while len(self.conversation) > 1 and sum(len(x["tutor"]) + len(x["learner"])
+                                                     for x in self.conversation) > 40000:
+                self.conversation.pop(0)
         if not opening and not review_goals:
-            self.editor.schedule(response["skill"])
+            self.editor.schedule(response["skill"], conversation=self.conversation)
 
     def run(self, data):
         require(data.get("version") == self.generation, "Study state changed. Refresh the page.")
@@ -435,12 +449,13 @@ class Session:
             self.focus = key
             self.converse("I'd like to explore this instead. " + self.c.skills[key]["label"] + ".")
         elif action == "propose":
-            self.editor.schedule(self.focus, manual=True)
+            self.editor.schedule(self.focus, manual=True, conversation=self.conversation)
         elif action in ("accept", "discard", "undo"):
             self.editor.decide(action, data["revision"])
         elif action == "reset":
             self.tutor.close()
             self.chat.clear()
+            self.conversation.clear()
             self.focus = self.resume_focus()
         else:
             raise ValueError("Unknown action")
