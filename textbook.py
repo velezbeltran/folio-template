@@ -85,10 +85,15 @@ def atomic(path, data):
 
 
 def convert(markdown):
-    return subprocess.run(
+    latex = subprocess.run(
         ["pandoc", "--sandbox", "-f", "markdown-raw_tex-raw_html-raw_attribute",
          "-t", "latex", "--wrap=none"], input=markdown, encoding="utf-8",
         timeout=15, check=True, capture_output=True).stdout
+    # Pandoc 3.1 wraps a labelled heading in a redundant hypertarget.
+    # Only unwrap the exact generated form. Normal LaTeX validation still applies.
+    return re.sub(r"^\\hypertarget\{(" + ID + r")\}\{%\s*"
+                  r"(\\(?:sub){0,2}section\{[^{}\n]+\}\s*\\label\{\1\})\}$",
+                  r"\2", latex, flags=re.M)
 
 
 def chapter_source(text):
