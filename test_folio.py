@@ -24,6 +24,26 @@ def event(task, day=0, **kwargs):
     return dict(reply(task, **kwargs), date=(DAY + dt.timedelta(days=day)).isoformat())
 
 
+class Compatibility(unittest.TestCase):
+    def test_auto_model(self):
+        from codex_session import select_model
+        default = dict(model="gpt-6.2-sol", isDefault=True,
+                       supportedReasoningEfforts=[{"reasoningEffort": "high"}])
+        astra = dict(default, model="gpt-6.3-astra", isDefault=False)
+        self.assertEqual(select_model([default], "high"), default["model"])
+        self.assertEqual(select_model([default, astra], "high"), astra["model"])
+        self.assertEqual(select_model([default, dict(astra, hidden=True)], "high"), default["model"])
+        with self.assertRaises(ValueError):
+            select_model([default], "xhigh")
+
+    def test_promote_old_headings_once(self):
+        old = "\\section{One}\\label{one}\n\\subsection{Two}\\label{two}\n"
+        text = book.chapter_source(old)
+        self.assertEqual(text, "\\chapter{One}\\label{one}\n\\section{Two}\\label{two}\n")
+        self.assertEqual(book.chapter_source(text), text)
+        self.assertEqual(book.index({"one": text}), {"one": "One"})
+
+
 class Scores(unittest.TestCase):
     def result(self, *events):
         return mastery.progress("normal", events, DAY)
@@ -183,7 +203,7 @@ class CourseTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 book.validate_tex(text)
         with self.assertRaises(ValueError):
-            book.index(dict(one=r"\section{One}\label{one}\ref{missing}"))
+            book.index(dict(one=r"\chapter{One}\label{one}\ref{missing}"))
         with self.assertRaises(ValueError):
             book.export(self.folder, book.ROOT / "docs" / "book.pdf")
         self.assertNotIn("<script>", f.render("<script>alert(1)</script> $x^2$"))

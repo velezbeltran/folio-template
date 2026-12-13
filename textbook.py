@@ -10,9 +10,9 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parent
 ID = r"[a-z][a-z0-9-]*"
-HEADING = re.compile(r"^\\(section|subsection|subsubsection)\{([^{}\n]+)\}\s*\\label\{("+ID+r")\}", re.M)
+HEADING = re.compile(r"^\\(chapter|section|subsection|subsubsection)\{([^{}\n]+)\}\s*\\label\{("+ID+r")\}", re.M)
 LABEL = re.compile(r"\\label\{("+ID+r")\}")
-COMMANDS = set("""section subsection subsubsection label ref eqref hyperref pageref
+COMMANDS = set("""chapter section subsection subsubsection label ref eqref hyperref pageref
 textbf textit emph textsf texttt textsc textnormal textrm footnote ldots dots cdots vdots ddots
 item tightlist par smallskip medskip noindent text quote qedhere tag nonumber notag
 alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa lambda mu nu xi
@@ -59,10 +59,10 @@ def index(sources):
         validate_tex(text)
         headings = HEADING.findall(text)
         ids = LABEL.findall(text)
-        if (not headings or headings[0][0] != "section" or headings[0][2] != key or
-                sum(h[0] == "section" for h in headings) != 1 or
-                len(re.findall(r"\\(?:sub){0,2}section\b", text)) != len(headings)):
-            raise ValueError(f"Use one section and labeled headings in {key}.")
+        if (not headings or headings[0][0] != "chapter" or headings[0][2] != key or
+                sum(h[0] == "chapter" for h in headings) != 1 or
+                len(re.findall(r"\\(?:chapter|(?:sub){0,2}section)\b", text)) != len(headings)):
+            raise ValueError(f"Use one chapter and labeled headings in {key}.")
         if len(ids) != len(set(ids)) or labels.intersection(ids):
             raise ValueError("Repeated LaTeX label.")
         labels.update(ids)
@@ -90,6 +90,15 @@ def convert(markdown):
         timeout=15, check=True, capture_output=True).stdout
 
 
+def chapter_source(text):
+    """Promote older section-based manuscripts in memory. Preserve labels and originals."""
+    first = HEADING.search(text)
+    if not first or first[1] != "section":
+        return text
+    levels = {"section": "chapter", "subsection": "section", "subsubsection": "subsection"}
+    return re.sub(r"^\\((?:sub){0,2}section)(?=\{)", lambda m: "\\" + levels[m[1]], text, flags=re.M)
+
+
 def load(folder, migrate=False):
     """Import earlier Markdown projects without replacing a source or touching the log."""
     book = folder / "book"
@@ -112,9 +121,9 @@ def load(folder, migrate=False):
         files.update(p.with_suffix(".tex") for p in book.glob("*.md"))
     for path in sorted(files):
         if path.exists():
-            content = get(path)
+            content = chapter_source(get(path))
         else:
-            content = missing[path] = convert(get(path.with_suffix(".md")))
+            content = missing[path] = chapter_source(convert(get(path.with_suffix(".md"))))
         match = HEADING.search(content)
         if not match or match[3] in paths:
             raise ValueError(f"Missing or repeated chapter ID in {path.name}")
@@ -158,9 +167,6 @@ def compile_pdf(name, meta, notes, sources):
         wd = Path(tmp)
         layout = ROOT / "print"
         shutil.copyfile(layout / "book.tex", wd / "book.tex")
-        cover = layout / "covers" / (name + ".tex")
-        if re.fullmatch(ID, name) and cover.is_file():
-            shutil.copyfile(cover, wd / "cover.tex")
         body = (r"\newcommand{\booktitle}{" + literal(meta["title"]) + "}\n" +
                 r"\newcommand{\bookgoal}{" + literal(meta["goal"]) + "}\n" +
                 r"\newcommand{\conventions}{" + notes + "}\n")

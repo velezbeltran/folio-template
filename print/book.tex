@@ -1,67 +1,40 @@
-\documentclass[12pt,a4paper]{article}
+\documentclass[11pt,a4paper,oneside]{book}
 \usepackage[T1]{fontenc}
-\usepackage{lmodern,amsmath,amssymb,amsthm,microtype}
-\usepackage[hmargin=25mm,top=23mm,bottom=26mm,footskip=13mm]{geometry}
-\usepackage{xcolor,fancyhdr,titlesec,titletoc}
-\usepackage{hyperref}
-\definecolor{ink}{HTML}{172B3C}
-\definecolor{sea}{HTML}{086D69}
-\definecolor{pale}{HTML}{A5BFBC}
-\definecolor{slate}{HTML}{516671}
-\providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
-\newtheorem{theorem}{Theorem}[section]
+\usepackage{lmodern,amsmath,amssymb,amsthm}
+\usepackage[margin=30mm]{geometry}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+
+\newtheorem{theorem}{Theorem}[chapter]
+\newtheorem{lemma}[theorem]{Lemma}
 \newtheorem{proposition}[theorem]{Proposition}
 \newtheorem{corollary}[theorem]{Corollary}
-\newtheorem{lemma}[theorem]{Lemma}
 \theoremstyle{definition}
 \newtheorem{definition}[theorem]{Definition}
 \newtheorem{example}[theorem]{Example}
 \newtheorem{exercise}[theorem]{Exercise}
 \theoremstyle{remark}
 \newtheorem*{remark}{Remark}
+\providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+
 \input{content}
-\hypersetup{pdftitle={\booktitle},colorlinks=true,linkcolor=sea,urlcolor=sea}
-\setcounter{secnumdepth}{1}
+\title{\booktitle}
+\author{}
+\date{}
+\hypersetup{pdftitle={\booktitle}}
+\pagestyle{plain}
 \setcounter{tocdepth}{1}
-\setlength{\parindent}{0pt}
-\setlength{\parskip}{5pt}
 \setlength{\emergencystretch}{2em}
-\newcommand{\kicker}[1]{{\sffamily\bfseries\small\color{sea}\textls[150]{#1}}}
-\newcommand{\divider}{{\color{pale}\hrule height .65pt}}
-\pagestyle{fancy}
-\fancyhf{}
-\renewcommand{\headrulewidth}{0pt}
-\renewcommand{\footrule}{\divider\vspace{5pt}}
-\fancyfoot[L]{\sffamily\small\color{slate}\booktitle}
-\fancyfoot[R]{\sffamily\bfseries\small\color{sea}\thepage}
-\newcommand{\sectionbreak}{\clearpage}
-\titleformat{\section}[display]
-  {\normalfont\color{ink}\raggedright}
-  {\kicker{CHAPTER \ifnum\value{section}<10 0\fi\thesection}}
-  {6pt}{\fontsize{24}{28}\selectfont}
-  [\vspace{5pt}\divider]
-\titlespacing*{\section}{0pt}{0pt}{8pt}
-\titleformat{\subsection}{\normalfont\sffamily\bfseries\large\color{sea}}{}{0pt}{}
-\titlespacing*{\subsection}{0pt}{11pt}{2pt}
-\titlecontents{section}[29pt]
-  {\addvspace{9pt}\large}
-  {\contentslabel[\sffamily\bfseries\color{sea}\thecontentslabel]{29pt}}{}
-  {\titlerule*[9pt]{\textcolor{pale}{.}}\sffamily\bfseries\color{sea}\contentspage}
+
 \begin{document}
-\color{ink}
-\raggedbottom
-\thispagestyle{empty}
-\kicker{FOLIO}\par\vspace{3pt}\divider
-\vspace{32pt}
-{\fontsize{33}{38}\selectfont\raggedright\booktitle\par}
-\vspace{9pt}
-{\large\itshape\color{slate}\raggedright\rightskip=0.12\linewidth plus 1fil\bookgoal\par}
-\IfFileExists{cover.tex}{\input{cover}}{\vspace{55pt}}
-\kicker{CONTENTS}\par
-\makeatletter\@starttoc{toc}\makeatother
-\vspace{45pt}
-\kicker{CONVENTIONS}\par
-\vspace{2pt}
+\frontmatter
+\maketitle
+\tableofcontents
+\chapter*{Preface}
+\bookgoal
+
+\section*{Notation}
 \conventions
+\mainmatter
 \input{chapters}
 \end{document}

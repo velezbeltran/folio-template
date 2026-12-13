@@ -287,6 +287,7 @@ async function request(action, params = {}) {
     const previous = state.stats;
     const result = await send(action, params);
     ({ state, version, focus, messages, book } = result);
+    D.model = result.model;
     preview = false;
     const changes = state.meta.skills.filter(
       (s) => previous[s.id].level !== state.stats[s.id].level,

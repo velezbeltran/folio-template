@@ -8,8 +8,20 @@ import tempfile
 import threading
 import time
 
-MODEL = os.environ.get("FOLIO_MODEL", "gpt-6.3-astra")
+MODEL = os.environ.get("FOLIO_MODEL", "auto")
+PREFERRED = "gpt-6.3-astra"
 EFFORT = os.environ.get("FOLIO_EFFORT", "high")
+
+
+def select_model(rows, effort):
+    """Use the preferred model when advertised, then the CLI's available default."""
+    eligible = [r for r in rows if not r.get("hidden") and r.get("model")
+                and any(v["reasoningEffort"] == effort for v in r["supportedReasoningEfforts"])]
+    if not eligible:
+        raise ValueError(f"Codex lists no model for {effort} reasoning. Check login and --effort.")
+    preferred = next((r for r in eligible if r["model"] == PREFERRED), None)
+    default = next((r for r in eligible if r.get("isDefault")), None)
+    return (preferred or default or eligible[0])["model"]
 
 
 def schema(fields):
@@ -25,6 +37,7 @@ def schema(fields):
 class Codex:
     def __init__(self, instructions, model=MODEL, effort=EFFORT):
         self.instructions, self.model, self.effort = instructions, model, effort
+        self.requested = model
         self.proc = self.thread = self.directory = None
         self.serial = 0
 
@@ -105,16 +118,27 @@ class Codex:
         wd = str(Path(self.directory.name).resolve())
         self.events = Queue()
         self.proc = subprocess.Popen(
-            ["codex", "app-server", "--stdio"], cwd=wd,
+            [os.environ.get("FOLIO_CODEX") or "codex", "app-server", "--stdio"], cwd=wd,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             text=True, encoding="utf-8", bufsize=1)
         threading.Thread(target=self._read, args=(self.proc.stdout, self.events), daemon=True).start()
         self._request("initialize", {"clientInfo": {"name": "folio", "version": "1.0"}})
         self._send(method="initialized")
+        if self.requested == "auto":
+            rows = []
+            cursor = None
+            while True:
+                page = self._request("model/list", {"includeHidden": False, "cursor": cursor})
+                rows.extend(page["data"])
+                cursor = page.get("nextCursor")
+                if not cursor:
+                    break
+            self.model = select_model(rows, self.effort)
         result = self._request("thread/start", dict(
             cwd=wd, ephemeral=True, approvalPolicy="never", sandbox="read-only",
             model=self.model, developerInstructions=self.instructions))
         self.thread = result["thread"]["id"]
+        self.model = result.get("model") or self.model
 
     def ask(self, payload, fields):
         try:

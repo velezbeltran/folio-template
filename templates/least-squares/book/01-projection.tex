@@ -1,6 +1,6 @@
-\section{The closest fitted vector}\label{projection}
+\chapter{The closest fitted vector}\label{projection}
 
-\subsection{Which vectors can we fit?}\label{attainable-fits}
+\section{Which vectors can we fit?}\label{attainable-fits}
 
 Suppose we have \(n\) observations and \(p\) predictors. Write \(y \in \mathbb R^n\) for the observations and \(X \in \mathbb R^{n \times p}\) for the design matrix. Each choice of coefficients \(\beta \in \mathbb R^p\) produces a linear combination of the columns of \(X\). These combinations fill out a subspace.
 
@@ -11,7 +11,7 @@ The \emph{column space} of \(X\) is the set of attainable fits
 
 Least squares asks which point in \(S\) lies closest to \(y\) in Euclidean distance. Call that point \(\hat y\) and write \(r = y - \hat y\) for the residual. If \(S\) is a plane in three dimensions, imagine dropping a perpendicular from \(y\) to the plane.
 
-\subsection{Why the perpendicular wins}\label{projection-proof}
+\section{Why the perpendicular wins}\label{projection-proof}
 
 \begin{theorem}[Orthogonal projection]
 For each \(y\in\mathbb R^n\), there is a unique closest point \(\hat y\in S\). It is characterized by \(y-\hat y\perp S\).
@@ -33,7 +33,7 @@ Taking the inner product with any \(q_i\) gives \(q_i^\top \hat y = q_i^\top y\)
 The second term vanishes only when \(z = \hat y\). Hence the projection is the unique closest fit. The same identity applies to any fit with a perpendicular residual.
 \end{proof}
 
-\subsection{A test for optimality}\label{normal-equations}
+\section{A test for optimality}\label{normal-equations}
 
 We can check a proposed fit \(X\beta\) without constructing a basis. Its residual must be perpendicular to every column of \(X\), which gives the \textbf{normal equations}
 

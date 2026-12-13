@@ -33,7 +33,7 @@ def start(root, use_pair):
             return nullcontext(server)
         output = io.StringIO()
         with patch.object(folio, "ROOT", root), patch.object(folio, "HTTPServer", capture):
-            session = folio.Session(folio.Course("least-squares"), model="gpt-6.3-astra", effort="high")
+            session = folio.Session(folio.Course("least-squares"), model="auto", effort="high")
             with patch.object(folio, "Session", return_value=session), redirect_stdout(output):
                 folio.serve(session.c)
             try:
@@ -93,6 +93,7 @@ def check(root, url, handler):
         result = request(action)
         version = result["version"]
         info = result["book"]
+        assert result["model"] == "gpt-6.3-astra"
         if action == "start":
             assert not (chapter.parents[1] / "history.jsonl").read_bytes()
         else:
@@ -134,7 +135,7 @@ def main():
         cli = root / "codex"
         shutil.copyfile(SRC / "qa/fake_codex.py", cli)
         cli.chmod(0o755)
-        with patch.dict(os.environ, FOLIO_MODEL="gpt-6.3-astra", FOLIO_EFFORT="high", PATH=str(root) + os.pathsep + os.environ["PATH"]):
+        with patch.dict(os.environ, FOLIO_MODEL="auto", FOLIO_CODEX=str(cli), FOLIO_EFFORT="high", PATH=str(root) + os.pathsep + os.environ["PATH"]):
             if shutil.which("codex") != str(cli):
                 sys.exit("Could not select the local stub. No model calls attempted.")
             with start(root, args.socketpair) as (url, handler):

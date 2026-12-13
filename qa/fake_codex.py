@@ -20,11 +20,18 @@ for line in sys.stdin:
         continue
     if method == "initialize":
         send(id=message["id"], result={})
+    elif method == "model/list":
+        send(id=message["id"], result={"data": [
+            {"model": "gpt-6.2-sol", "isDefault": True, "supportedReasoningEfforts": [{"reasoningEffort": "high"}]},
+            {"model": "gpt-6.3-astra", "isDefault": False, "supportedReasoningEfforts": [{"reasoningEffort": "high"}]}
+        ]})
     elif method == "thread/start":
         assert data["sandbox"] == "read-only" and data["ephemeral"]
         assert data["approvalPolicy"] == "never"
         assert data["model"] == "gpt-6.3-astra"
         editor = "textbook editor" in data["developerInstructions"]
+        if editor:
+            assert "Arnold" in data["developerInstructions"] and "Williams" in data["developerInstructions"]
         send(id=message["id"], result={"thread": {"id": thread}, "model": data["model"]})
     elif method == "turn/start":
         assert data["threadId"] == thread and data["effort"] == "high"

@@ -156,7 +156,7 @@ def new_course(name, *, source=None, title=None, goal=None):
                 "Define each new term before using it. State the assumptions behind each example.\n",
                 encoding="utf-8")
             (folder / "book" / "01-start.tex").write_text(
-                "\\section{First principles}\\label{start}\n\nWhat problem does the first idea help us solve?\n",
+                "\\chapter{First principles}\\label{start}\n\nWhat problem does the first idea help us solve?\n",
                 encoding="utf-8")
         folder.rename(dest)
     return dest
@@ -339,6 +339,7 @@ class Session:
         with self.editor.lock:
             context = self.c.brief(self.focus)
         response = self.tutor.ask(dict(context, opening=opening, learner=text), fields(self.c))
+        self.editor.model = self.tutor.model
         require(response["reply"].strip() and response["focus"] in self.c.skills, "Invalid reply.")
         reply = render(response["reply"])
         if not opening:
@@ -515,7 +516,7 @@ def main():
             return
         local = course_path(args.course)
         if args.command == "study":
-            if not shutil.which("codex"):
+            if not shutil.which(os.environ.get("FOLIO_CODEX") or "codex"):
                 parser.error("Install and sign into Codex CLI before starting a live session.")
             if not local.exists() and course_path(args.course, template=True).is_dir():
                 print("Created a personal copy in", new_course(args.course, source=args.course))

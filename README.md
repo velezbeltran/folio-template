@@ -14,7 +14,7 @@ python3 folio.py study least-squares --open
 
 On first use this copies a fictional subject into `courses/least-squares/` with an empty history. A Spanish example is also available. Use one tab at the random loopback URL printed by the command. Stop with Control+C before editing the same files by hand. Restart to load those edits. Earlier Markdown courses are converted alongside their originals on first study. Subsequent edits use the LaTeX sources.
 
-The default model is `gpt-6.3-astra` with high reasoning. Availability depends on the account. If Codex rejects the model, choose an available ID in Codex and pass `--model ID`. Set `--effort high` to choose reasoning effort. The environment variables `FOLIO_MODEL` and `FOLIO_EFFORT` provide persistent defaults. Both tutor and editor use those settings.
+In automatic mode Folio checks the Codex model list, prefers `gpt-6.3-astra` with high reasoning and otherwise uses the advertised default or first available model supporting the requested effort. The session shows the selected model. Set `FOLIO_CODEX` to an absolute CLI path to use a specific installation. If Codex rejects the model, choose an available ID in Codex and pass `--model ID`. Set `--effort high` to choose reasoning effort. The environment variables `FOLIO_MODEL` and `FOLIO_EFFORT` provide persistent defaults. Both tutor and editor use those settings.
 
 The server runs on your computer. Messages, relevant chapters, summaries and evidence go to Codex for inference under your account and can consume usage. No API key is stored in this project. The app requests ephemeral, read-only threads with approvals disabled. It keeps the chat in memory and saves compact assessments, insights and a handoff in `history.jsonl`. New conversation clears the visible chat and resumes from the latest handoff. It keeps scores and book changes.
 
@@ -29,7 +29,7 @@ python3 folio.py check my-course
 python3 folio.py study my-course --open
 ```
 
-Edit `course.json` to set a goal, outline, skill IDs, prerequisite lists and chapter labels. Define notation in `conventions.tex`. Add numbered LaTeX files under `book/`. Give each section a stable label. See the [book guidelines](BOOK_GUIDE.md) for the writing and proof standards. Back up the entire personal directory, including hidden revision files.
+Edit `course.json` to set a goal, outline, skill IDs, prerequisite lists and chapter labels. Define notation in `conventions.tex`. Add numbered LaTeX files under `book/`. Begin each file with `\chapter{Title}\label{chapter-id}` and give each section a stable label. Older section-based chapters are promoted automatically in memory. See the [book guidelines](BOOK_GUIDE.md) for the writing and proof standards. Back up the entire personal directory, including hidden revision files.
 
 For a previous conversation, add an optional `prior.json` in the personal course. Use the current skill IDs and explain the reasoning behind each provisional rating. For example,
 

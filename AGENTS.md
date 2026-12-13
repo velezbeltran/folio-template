@@ -12,8 +12,8 @@ Only assess work the learner showed. Separate the skill assessed from the next f
 
 ## Course and manuscript
 
-Use `python3 folio.py new SLUG` to start or `--from least-squares` to copy a fictional subject. Give every skill a permanent ID, an observable goal, a section label and a list of prerequisites. Define each new term and symbol in context. Keep shared conventions under 3,500 characters and each chapter under 12,500. Read [BOOK_GUIDE.md](BOOK_GUIDE.md) before editing.
+Use `python3 folio.py new SLUG` to start or `--from least-squares` to copy a fictional subject. Give every skill a permanent ID, an observable goal, a chapter label and a list of prerequisites. Define each new term and symbol in context. Keep shared conventions under 3,500 characters and each chapter under 12,500. Read [BOOK_GUIDE.md](BOOK_GUIDE.md) before editing.
 
-Use native LaTeX, one labeled section per file. Check neighbouring chapters and preserve cross-references. Keep the main argument coherent and use recurring difficulties to select examples. Leave untested exercises open. Only add material when it improves the book. Record a useful insight at natural pauses. The background editor can update a chapter at the configured interval. Manual proposals require review.
+Use native LaTeX, one labeled chapter per file. Check neighbouring chapters and preserve cross-references. Keep the main argument coherent and use recurring difficulties to select examples. Leave untested exercises open. Only add material when it improves the book. Record a useful insight at natural pauses. The background editor can update a chapter at the configured interval. Manual proposals require review.
 
 Run `python3 folio.py check SLUG` and `python3 folio.py book SLUG` after manual edits. Run `make test` before releasing app changes. Check that personal data and generated files are excluded from the diff.

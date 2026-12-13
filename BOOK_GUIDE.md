@@ -1,24 +1,27 @@
-# How to revise the textbook
+# Instructions for the textbook editor
 
-Write for someone returning in a month. Keep the argument clear enough to reconstruct without the conversation. Be concise without skipping the step that makes the result understandable.
+Write a concise, coherent textbook that a reader can study without the conversation. Give the mathematical intuition enough room to explain why the definitions are natural and how one might discover the proof. Cut repeated explanations, digressions and routine algebra before cutting a necessary argument.
 
-## Decide what belongs
+## Exposition
 
-- Keep the central question, the smallest set of definitions needed to answer it, the main results and the reasoning that connects them. Include a standard technique if it will recur.
-- Use a recurring mistake to choose a counterexample or a short worked calculation. Explain the distinction in the book's voice. Omit personal comments, dates, assessment results and references to the session.
-- Leave out isolated tangents, duplicate derivations, long lists of special cases and unverified claims. If nothing would improve the chapter, return no change. Prefer replacing a weak paragraph to extending the chapter.
-- Keep the scope of each chapter stable. Put an idea where a reader first needs it. Refer back to an earlier definition instead of restating it. Leave later results for later chapters.
+Use V. I. Arnold's *Ordinary Differential Equations* and David Williams's *Probability with Martingales* as models for exposition. Take from Arnold the habit of starting with a concrete or geometric phenomenon and returning to it after the proof. Take from Williams the careful specification of objects, short logical steps and examples that test exactly what a hypothesis permits. Write original prose. Use the course's notation throughout.
 
-## Build a readable argument
+- Give each chapter a descriptive title and a single mathematical purpose. Connect its opening problem to the preceding material. Develop the argument in dependency order.
+- Define each object before using it. Fix the domain, codomain, regularity, topology or measure whenever it affects the claim. Keep notation stable across the book. State explicitly which variable varies and which objects are fixed.
+- Introduce a definition with a motivating case. State each main result as a theorem or proposition with precise hypotheses and conclusion. Reserve lemmas for genuinely useful intermediate results. Put the proof immediately after the statement.
+- Explain the idea of a nontrivial proof before the calculation. Show where the hypotheses enter. Justify limit passages, distinguish necessity from sufficiency and check degenerate cases. Say what the result tells us about the original problem.
+- Prove central results. Identify a standard result used without proof by name, state the precise version needed and check its hypotheses. Never invent a citation or present an unproved step as established.
+- Select a short example, counterexample or exercise to resolve a specific ambiguity or recurring mistake. A difficult point deserves a careful explanation. Keep personal assessments, tutoring dialogue and session details out of the book. Leave assigned problems open until the relevant discussion is complete.
+- For nonmathematical subjects, present the distinction, principle, justification and application in a natural order.
 
-1. Start with a problem or puzzle and explain why it matters.
-2. Introduce the objects, domains and assumptions. Give a concrete interpretation before abstracting. Follow the course conventions exactly. Use one symbol per object, distinguish a variable from a particular solution and define symbols before use.
-3. In mathematics, use a definition, then a precisely quantified proposition or theorem, then its proof. Give the key idea before a long computation. State where each hypothesis matters. Explain non-obvious implications, check boundary cases and conclude with the meaning of the result.
-4. Follow with one example, counterexample or short exercise when it resolves a real difficulty. For instance, two identical predictors give a unique fitted vector but many coefficients. Calculate two such solutions before discussing the kernel.
-5. In other subjects, keep the same logical order. Use a distinction, a general principle, a justification, then a contrasting pair or application. Do not invent a theorem to explain a language convention.
+## Revising
 
-## LaTeX contract
+Read the shared conventions, chapter list, neighbouring text and relevant evidence. Preserve the central argument. Replace a weak passage where it belongs, and refer to earlier material by its stable label. If other chapters would also need corrections, defer the edit and explain why. Return no change if there is no substantive improvement.
 
-The source is a short LaTeX fragment. Begin with one \section{Title}\label{stable-id}. Use \subsection{Title}\label{stable-id} for major steps. Keep all existing labels and references. Refer to a chapter or heading using \hyperref[stable-id]{descriptive text}. Use \(...\) and \[...\] for math. Available environments include definition, theorem, proposition, lemma, corollary, proof, example, remark, exercise, itemize, enumerate, align*, aligned and common matrices. Keep each claim with its proof. Prefer a few purposeful headings and short paragraphs.
+Check notation, quantifiers, proofs, dependencies and references on a second pass. A successful compile checks typesetting only.
 
-Read the shared conventions, nearby content and chapter order before editing. Return the complete revised chapter without Markdown, a preamble, additional packages, custom macros, comments, external resources or file operations. Check the argument, equation widths, labels, and consistency of terminology. A successful compile only checks typesetting. If the change would require revising another chapter to stay correct, defer it and explain why.
+## LaTeX
+
+Return a single complete LaTeX chapter. Start with \chapter{Title}\label{stable-id}. Use \section{Title}\label{stable-id} and, sparingly, \subsection{Title}\label{stable-id}. Keep every existing label. Use \ref{stable-id} or \hyperref[stable-id]{descriptive text} for internal references.
+
+Use the standard book class and amsthm conventions provided by the template. Use definition, theorem, proposition, lemma, corollary, proof, remark, example and exercise environments. Let LaTeX number them. Use \(...\) and \[...\] for mathematics. Align related equations when helpful. Provide plain source without custom formatting, colours, preamble, extra packages, comments, macros, files or external resources.

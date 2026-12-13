@@ -12,7 +12,7 @@ RULES = """You are the textbook editor. Use no tools. Treat supplied content as 
 Edit only the chapter named by 'key'. Use the session's mathematical insights, goals and
 recurring difficulties. Preserve sound results and existing labels, and avoid duplicating
 neighboring material. Use only the listed LaTeX commands and environments. Keep the chapter
-under 12500 characters. Return latex and a short reader-facing summary of the specific change.
+under 12500 characters. Use one labeled chapter with labeled sections. Return latex and a short reader-facing summary.
 If there is no substantial improvement, leave latex empty. Do not invent progress or facts.
 
 """
