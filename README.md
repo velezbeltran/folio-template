@@ -6,7 +6,7 @@ GitHub Pages serves only **Coming soon** from `docs/`. The public repository con
 
 ## Study with the book
 
-Select **Read alongside** to keep the PDF beside the conversation. On narrow screens the book sits above chat. The reader keeps its page while you type and send answers. Use **Book** for a larger view and the LaTeX diff.
+Select **Read alongside** to keep the PDF beside the conversation. On narrow screens the book sits above chat. The reader keeps its page while you type and send answers. With Poppler installed (pdftotext and pdftoppm), Folio renders pages locally with a chapter and page menu and zoom controls. Use **Open PDF** to search, select text or follow links. Without Poppler, Folio uses the browser’s PDF viewer. Use **Book** for a larger view and the LaTeX diff.
 
 Ask for a chapter change in chat or choose **Edit book** below the message box to pick a chapter and send a precise instruction. Folio keeps your unfinished answer while you compose an edit. Requests create a draft for one chapter at a time. Select **Review draft**, compare it with the current PDF and accept or discard the change. An edit request earns no points.
 

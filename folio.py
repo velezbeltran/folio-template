@@ -637,21 +637,48 @@ def page(data):
     return read(ROOT/"ui.html").replace("/*CSS*/",read(ROOT/"style.css").replace("/*FONT*/", math_font())).replace("/*APP*/",read(ROOT/"app.js")).replace("/*DATA*/",payload)
 
 
+def reader_html(pdf, token):
+    # Use the actual typeset pages even when embedded PDF viewers are unavailable.
+    text = subprocess.run(["pdftotext", "-layout", "-", "-"], input=pdf,
+                          stdout=subprocess.PIPE, timeout=15, check=True).stdout.decode()
+    pages = text.removesuffix("\f").split("\f")
+    options, images = [], []
+    for i, page_text in enumerate(pages, 1):
+        text = page_text.strip()
+        match = re.match(r"Chapter (\d+)\s*\n\s*([^\n]+(?:\n[^\n]+)*)", text)
+        label = f"Page {i}"
+        if match:
+            label += " · " + " ".join(match[2].split())[:100]
+        elif text.startswith(("Contents\n", "Preface\n")):
+            label += " · " + text.splitlines()[0]
+        selected = " selected" if match and match[1] == "1" else ""
+        options.append(f"<option{selected}>{html.escape(label)}</option>")
+        # Reserve the A4 page height before the browser starts lazy loading.
+        images.append(f'<img width="1273" height="1800" loading="lazy" src="page-{i}.png" '
+                      f'alt="{html.escape(label)}" aria-describedby="text-{i}">'
+                      f'<span hidden id="text-{i}">{html.escape(text)}</span>')
+    return (read(ROOT / "reader.html").replace("NONCE", token)
+            .replace("<!--OPTIONS-->", "".join(options)).replace("<!--PAGES-->", "".join(images)))
+
+
 def serve(course, open_browser=False, **options):
     session = Session(course, **options)
     token = secrets.token_urlsafe()
     # Allow the PDF and activity indicator to load during a long Codex turn.
     turns = threading.Lock()
+    render_slots = threading.BoundedSemaphore(2)
+    can_render = bool(shutil.which("pdftotext") and shutil.which("pdftoppm"))
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args):
             pass
 
         def reply(self,body,status=200,typ="application/json"):
             pdf = typ == "application/pdf"
-            if not pdf:
+            binary = pdf or typ == "image/png"
+            if not binary:
                 body = body.encode("utf-8")
             self.send_response(status)
-            self.send_header("Content-Type", typ if pdf else typ + "; charset=utf-8")
+            self.send_header("Content-Type", typ if binary else typ + "; charset=utf-8")
             if pdf:
                 self.send_header("Content-Disposition", 'inline; filename="' + course.root.name + '.pdf"')
             self.send_header("X-Content-Type-Options","nosniff")
@@ -660,6 +687,9 @@ def serve(course, open_browser=False, **options):
             policy = ("frame-ancestors 'self'" if pdf else
                       "default-src 'none'; script-src 'nonce-"+token+"'; style-src 'unsafe-inline'; "
                       "font-src data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+            if typ == "text/html" and self.path.partition("?")[0].endswith("/read"):
+                policy = ("default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; "
+                          "script-src 'nonce-"+token+"'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
             self.send_header("Content-Security-Policy", policy)
             self.send_header("Content-Length",str(len(body)))
             self.end_headers()
@@ -669,6 +699,21 @@ def serve(course, open_browser=False, **options):
             if self.headers.get("Host") != host:
                 return self.reply("{}", 404)
             route = self.path.partition("?")[0]
+            page_route = re.fullmatch(rf"/{token}/(book|draft)\.pdf/(read|page-([1-9][0-9]{{0,4}})\.png)", route)
+            if page_route and can_render:
+                try:
+                    pdf = session.editor.pdf(page_route[1] == "draft")
+                    if page_route[2] == "read":
+                        return self.reply(reader_html(pdf, token), 200, "text/html")
+                    number = page_route[3]
+                    with render_slots:
+                        png = subprocess.run(["pdftoppm", "-png", "-scale-to", "1800", "-singlefile",
+                                              "-f", number, "-l", number, "-"], input=pdf,
+                                             stdout=subprocess.PIPE, timeout=20, check=True).stdout
+                    require(png.startswith(b"\x89PNG"), "Page unavailable")
+                    return self.reply(png, 200, "image/png")
+                except (OSError, ValueError, subprocess.SubprocessError):
+                    return self.reply("Page unavailable. Use Open PDF to view the file.", 422, "text/plain")
             if route in (f"/{token}/book.pdf", f"/{token}/draft.pdf"):
                 try:
                     return self.reply(session.editor.pdf(route.endswith("/draft.pdf")), 200, "application/pdf")
@@ -677,7 +722,7 @@ def serve(course, open_browser=False, **options):
             if route != "/" + token:
                 return self.reply("{}", 404)
             with turns:
-                doc = page(session.view())
+                doc = page(dict(session.view(), renderPages=can_render))
             self.reply(doc.replace("<script>",'<script nonce="'+token+'">',1),200,"text/html")
 
         def do_POST(self):

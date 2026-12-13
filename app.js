@@ -128,6 +128,10 @@ function pdfURL(isDraft) {
     "?v=" + (isDraft ? book.proposal?.id || book.revision : book.revision);
 }
 
+function readerURL(url) {
+  return D.renderPages ? url.replace(".pdf?", ".pdf/read?") : url;
+}
+
 // Keep the PDF separate so a new reply doesn't reset the page or zoom.
 function syncReader() {
   const show = reading && view === "study" && !state.meta.planning;
@@ -138,7 +142,8 @@ function syncReader() {
   const isDraft = Boolean(preview && book.proposal);
   const url = pdfURL(isDraft);
   const frame = $("reader-pdf");
-  if (frame.getAttribute("src") !== url) frame.setAttribute("src", url);
+  const source = readerURL(url);
+  if (frame.getAttribute("src") !== source) frame.setAttribute("src", source);
   $("reader-link").href = url;
   $("reader-title").textContent = isDraft ? "Draft" : "Textbook";
   $("reader-actions").innerHTML = demo ? "" : book.proposal
@@ -291,7 +296,7 @@ function bookPage() {
   return `<div class="column">
       <div class="pdfbar">${tiny(showingDraft ? "Draft PDF" : "Current edition")}
         <a href="${esc(url)}" target="_blank" rel="noopener">Open PDF in a new tab ↗</a></div>
-      <iframe class="pdf" title="Textbook PDF" src="${esc(url)}"></iframe>
+      <iframe class="pdf" title="Textbook PDF" src="${esc(readerURL(url))}"></iframe>
     </div><aside>
       ${side(
         "Textbook",

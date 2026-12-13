@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Textbook reader</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0; background: #f4f4f4; font: 14px system-ui; color: #202020 }
+nav { height: 42px; padding: 5px 12px; display: flex; gap: 6px; align-items: center; background: white; border-block: 1px solid #eee }
+button,select { font: inherit; color: inherit; border: 1px solid #e8e8e8; background: white; border-radius: 8px; height: 30px; padding: 0 8px }
+select { min-width: 0; max-width: 70%; margin-right: auto; text-overflow: ellipsis }
+button { cursor: pointer; min-width: 32px }
+button:hover { background: #f6f6f6 }
+main { height: calc(100dvh - 42px); overflow: auto; overscroll-behavior: contain }
+article { margin: auto; width: min(100%, 880px) }
+img { display: block; width: 100%; height: auto; margin-bottom: 10px; background: white; box-shadow: 0 1px 4px #0002 }
+</style>
+<nav aria-label="Reading controls">
+  <select aria-label="Go to page"><!--OPTIONS--></select>
+  <button id="out" aria-label="Zoom out">−</button>
+  <button id="fit" title="Fit width">Fit</button>
+  <button id="in" aria-label="Zoom in">+</button>
+</nav>
+<main tabindex="0"><article><!--PAGES--></article></main>
+<script nonce="NONCE">
+const main = document.querySelector("main"), pages = document.querySelector("article");
+const picker = document.querySelector("select");
+const step = () => pages.firstElementChild.getBoundingClientRect().height + 10;
+picker.onchange = () => { main.scrollTop = picker.selectedIndex * step(); };
+main.onscroll = () => {
+  picker.selectedIndex = Math.min(picker.length - 1, Math.floor((main.scrollTop + 60) / step()));
+};
+let zoom = 100;
+function resize(delta) {
+  const position = main.scrollTop / step();
+  zoom = delta ? Math.max(70, Math.min(240, zoom + delta)) : 100;
+  pages.style.width = zoom === 100 ? "" : zoom + "%";
+  main.scrollTop = position * step();
+  main.scrollLeft = (main.scrollWidth - main.clientWidth) / 2;
+}
+document.getElementById("in").onclick = () => resize(20);
+document.getElementById("out").onclick = () => resize(-20);
+document.getElementById("fit").onclick = () => resize(0);
+picker.onchange();
+</script>
+</html>

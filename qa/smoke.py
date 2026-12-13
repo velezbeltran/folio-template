@@ -121,10 +121,17 @@ def check(root, url, handler):
                 info = request("status")["book"]
             assert info["proposal"] and "An added observation." in info["proposal"]["diff"], info
             assert request(suffix="/draft.pdf").startswith(b"%PDF")
+            if state["renderPages"]:
+                assert b"page-1.png" in request(suffix="/draft.pdf/read?v=preview")
+                assert request(suffix="/draft.pdf/page-1.png").startswith(b"\x89PNG")
         if action in ("accept", "discard", "undo"):
             assert (chapter.read_bytes() != initial) == (action == "accept")
         if action == "accept":
             assert request(suffix="/book.pdf?v=updated").startswith(b"%PDF")
+            if state["renderPages"]:
+                assert b"<option selected>" in request(suffix="/book.pdf/read?v=updated")
+                assert request(suffix="/book.pdf/page-2.png").startswith(b"\x89PNG")
+                request(suffix="/book.pdf/page-0.png", expected=404)
         revision = info["revision"]
         print("PASS", action)
     with patch.object(folio, "ROOT", root):
@@ -142,7 +149,7 @@ def main():
         sys.exit("Run this optional test on macOS, Linux or WSL.")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        for name in ("folio.py", "ui.html", "style.css", "app.js", "TUTOR.md", "BOOK_GUIDE.md", "textbook.py", "codex_session.py", "mastery.py", "goals.py", "editor.py"):
+        for name in ("folio.py", "ui.html", "reader.html", "style.css", "app.js", "TUTOR.md", "BOOK_GUIDE.md", "textbook.py", "codex_session.py", "mastery.py", "goals.py", "editor.py"):
             shutil.copyfile(SRC / name, root / name)
         shutil.copytree(SRC / "print", root / "print")
         shutil.copytree(SRC / "templates/least-squares", root / "templates/least-squares")

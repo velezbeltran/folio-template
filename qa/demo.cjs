@@ -88,7 +88,7 @@ async function main() {
   live.act("progress");
   assert.match(live.content(), /Recent skill changes/);
   assert.match(live.content(), /Check uniqueness/);
-  const readerData = {...data, messages: [["Tutor", "Ready.", null,
+  const readerData = {...data, renderPages:true, messages: [["Tutor", "Ready.", null,
     {activity:["Thinking","Writing a response"],seconds:4,approach:"<p>Compare directions.</p>"}]],
     model:"example", effort:"high", speed:"default", models:[{id:"example", name:"Example",
       efforts:["low","high"],tiers:[{id:"priority",name:"Fast"}]}]};
@@ -108,7 +108,7 @@ async function main() {
   assert.match(reader.content(), /Worked for 4s/);
   reader.act("reader");
   const pdf = reader.get("reader-pdf");
-  assert.match(pdf.src, /book\.pdf/);
+  assert.match(pdf.src, /book\.pdf\/read\?/);
   const type = value => reader.listeners.input({target:{id:"draft",value}});
   type("My unfinished answer");
   reader.act("edit-book");
@@ -118,9 +118,9 @@ async function main() {
   assert.match(reader.content(), /My unfinished answer/);
   assert.match(reader.content(), /Review draft/);
   reader.act("review-draft");
-  assert.match(pdf.src, /draft\.pdf/);
+  assert.match(pdf.src, /draft\.pdf\/read\?/);
   reader.act("toggle");
-  assert.match(pdf.src, /book\.pdf/);
+  assert.match(pdf.src, /book\.pdf\/read\?/);
   reader.get("model-choice").value = "example";
   reader.act("models");
   assert.match(reader.get("speed-choice").innerHTML,/Fast/);
