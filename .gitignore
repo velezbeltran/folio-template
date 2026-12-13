@@ -1,0 +1,18 @@
+# Local courses can contain learner records and edited manuscripts.
+/courses/
+/dist/
+history.jsonl
+*.pdf
+!/docs/least-squares.pdf
+!/docs/spanish.pdf
+
+# Machine settings and temporary files
+.env
+.env.*
+.codex/
+.venv/
+.DS_Store
+__pycache__/
+*.py[cod]
+*.tmp
+*.log
