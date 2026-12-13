@@ -9,10 +9,17 @@ OUTCOMES = ["independent", "assisted", "missed", "discussion"]
 
 def progress(skill, events, today, target=4):
     checks, dates, demonstrations = [], [], {}
-    level = peak = 0
+    level = peak = supported = 0
     last = due = None
     for event in events:
+        # Older records were scored automatically. New records carry an explicit
+        # ratings map, including an empty map for turns that only log evidence.
+        legacy = "ratings" not in event
+        decision = event.get("ratings", {}).get(skill)
         if event["skill"] != skill or event["outcome"] == "discussion":
+            if decision is not None:
+                level = decision
+                peak = max(peak, level)
             continue
         outcome = event["outcome"]
         last = dt.date.fromisoformat(event["date"])
@@ -21,7 +28,8 @@ def progress(skill, events, today, target=4):
         before = level
         if outcome == "missed":
             demonstrations.clear()
-            if review:
+            supported = 0
+            if legacy and review:
                 level = max(0, level - 1)
         elif task and event["evidence"].strip():
             # Old logs lack recall evidence. Keep them without inventing a successful recall.
@@ -34,9 +42,13 @@ def progress(skill, events, today, target=4):
                 solo = [e for e in support if e["outcome"] == "independent"]
                 if len(support) < 2 or not any(e.get("recall") for e in solo):
                     break
-                level = max(level, candidate)
+                supported = max(supported, candidate)
                 if candidate == 4 and any(e.get("edge") for e in solo) and any(e.get("teach") for e in solo):
-                    level = 5
+                    supported = 5
+            if legacy:
+                level = max(level, supported)
+        if decision is not None:
+            level = decision
         if outcome == "independent" and event.get("level", 4) >= 4:
             if not dates or last > dates[-1]:
                 dates.append(last)
@@ -45,7 +57,7 @@ def progress(skill, events, today, target=4):
         due = last + dt.timedelta(days=INTERVALS[min(max(len(dates) - 1, 0), 3)])
         peak = max(peak, level)
         checks.append(dict(event, earned=level, change=level-before))
-    return dict(level=level, target=target, status=LEVELS[level] if level else
+    return dict(level=level, supported=supported, target=target, status=LEVELS[level] if level else
                 ("Building evidence" if checks else "Unassessed"), best=peak,
                 last=last and last.isoformat(), due=due and due.isoformat(),
                 ready=level >= target, review=bool(due and due <= today), checks=checks,
@@ -55,6 +67,7 @@ def progress(skill, events, today, target=4):
 
 
 def overview(skills, events, today, target):
+    skills = {k: v for k, v in skills.items() if not v.get("archived")}
     stats = {k: progress(k, events, today, v.get("target", target)) for k, v in skills.items()}
     points = sum(s["level"] for s in stats.values())
     met = {k for k in stats if stats[k]["ready"]}
@@ -62,6 +75,13 @@ def overview(skills, events, today, target):
     passed, integrated = set(), False
     if len(met) == len(skills):
         for e in events:
+            if any(change["action"] in ("add", "restore", "course", "archive", "revise")
+                   for change in e.get("changes", [])):
+                passed.clear()
+                integrated = False
+                continue
+            if e["skill"] not in skills:
+                continue
             phase = e.get("phase")
             if e["outcome"] == "discussion":
                 continue

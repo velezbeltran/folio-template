@@ -88,7 +88,7 @@ def check(root, url, handler):
     version, revision = state["version"], state["book"]["revision"]
     chapter = root / "courses/least-squares/book/02-coefficients.tex"
     initial = chapter.read_bytes()
-    for action in ("start", "turn", "turn", "propose", "discard", "propose", "accept", "undo", "reset"):
+    for action in ("start", "turn", "turn", "goals", "propose", "discard", "propose", "accept", "undo", "reset"):
         request(action, "https://example.org", 403)
         result = request(action)
         version = result["version"]
@@ -99,7 +99,13 @@ def check(root, url, handler):
         else:
             assert result["state"]["resume"] == "Test a new case."
         if action == "turn":
-            assert all("<msup>" in msg for _, msg in result["messages"][-2:])
+            assert all("<msup>" in msg[1] for msg in result["messages"][-2:])
+            if len(result["messages"]) == 5:
+                assert result["messages"][-1][2][0]["action"] == "revise"
+                assert result["state"]["stats"]["kernel"]["target"] == 5
+        if action == "goals":
+            assert result["messages"][-1][2][0]["after"] == "Compare two fits · target 4/5"
+            assert result["state"]["stats"]["contrast"]["level"] == 0
         if action == "propose":
             deadline = time.monotonic()+60
             while info["busy"] and time.monotonic() < deadline:
@@ -114,7 +120,9 @@ def check(root, url, handler):
         revision = info["revision"]
         print("PASS", action)
     with patch.object(folio, "ROOT", root):
-        assert folio.Course("least-squares").snapshot()["resume"] == "Test a new case."
+        state = folio.Course("least-squares").snapshot()
+        assert len(state["updates"]) == 2 and state["mastery"]["total"] == 5
+        assert state["resume"] == "Test a new case."
     print("PASS reload and origin checks (simulated Codex)")
 
 
@@ -126,7 +134,7 @@ def main():
         sys.exit("Run this optional test on macOS, Linux or WSL.")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        for name in ("folio.py", "ui.html", "style.css", "app.js", "BOOK_GUIDE.md", "textbook.py", "codex_session.py", "mastery.py", "editor.py"):
+        for name in ("folio.py", "ui.html", "style.css", "app.js", "BOOK_GUIDE.md", "textbook.py", "codex_session.py", "mastery.py", "goals.py", "editor.py"):
             shutil.copyfile(SRC / name, root / name)
         shutil.copytree(SRC / "print", root / "print")
         shutil.copytree(SRC / "templates/least-squares", root / "templates/least-squares")

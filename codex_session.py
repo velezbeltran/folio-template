@@ -27,7 +27,9 @@ def select_model(rows, effort):
 def schema(fields):
     props = {}
     for key, kind in fields.items():
-        if isinstance(kind, list):
+        if isinstance(kind, dict):
+            props[key] = kind
+        elif isinstance(kind, list):
             props[key] = {"type": "string", "enum": kind}
         else:
             props[key] = {"type": kind}
@@ -152,7 +154,9 @@ class Codex:
                 raise ValueError("Incomplete response from Codex.")
             for name, kind in fields.items():
                 value = result[name]
-                if isinstance(kind, list):
+                if isinstance(kind, dict):
+                    valid = kind["type"] == "array" and isinstance(value, list)
+                elif isinstance(kind, list):
                     valid = value in kind
                 else:
                     valid = type(value) is {"integer": int, "boolean": bool, "string": str}[kind]

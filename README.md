@@ -51,6 +51,14 @@ After four learner turns with something useful to review, a separate Codex threa
 
 Use `--edit-every 8` for a longer interval or `--edit-every 0` for manual updates only. The course setting is `edit_every`. **Request an edit** lets you preview a draft PDF and accept or discard the change. The editor saves revisions in `.folio/`. The working PDF is `book.pdf` inside the course. Run `python3 folio.py book my-course` to rebuild it after a manual change.
 
+## Updating goals
+
+Use **Update goals** on Study or Progress to ask the tutor to review the whole plan. You can also type a specific request in chat, such as “Add a goal about interpreting residuals” or “Raise my target for projections to 5.” The tutor can initiate a change when your work reveals a persistent gap or demonstrates a new level. There is no schedule for goal changes.
+
+The tutor explains its decision in chat. A confirmation under the reply shows each saved change and its reason. Progress updates immediately and retains the last 20 sets of changes under **Recent goal changes**. If the plan still fits, the tutor can leave it unchanged. Ask the tutor to archive or restore a goal to keep its evidence.
+
+The app stores the course objective, active and archived skills, targets and prerequisites in `course.json`. It saves decisions and observed work in `history.jsonl`. A new observation alone cannot change a score. Python checks the tutor's explicit decisions against the evidence rules below. Older records keep the scoring method that applied when they were saved. The book editor has its own schedule. Clicking **Update goals** neither earns credit nor advances that schedule.
+
 ## Mastery
 
 Folio adapts the [Socratic Tutor rubric](https://github.com/janestreet/agent_skills/blob/master/socratic-tutor/SKILL.md). Each skill carries 0–5 points. Levels are unassessed, recognition, following an argument, solving with help, solving independently, and teaching with edge cases.

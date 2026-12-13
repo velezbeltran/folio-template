@@ -41,6 +41,11 @@ async function main() {
     async (_, {body}) => {
       const p = JSON.parse(body);
       calls.push(p);
+      if (p.action === "goals") {
+        const changes = [{title:"Added goal", before:"", after:"Check uniqueness", reason:"Relate <two> examples."}];
+        data.state.updates = [{date:"2026-11-01", changes}];
+        return {ok:true, json:async () => ({...data, messages:[["Tutor", "Let's compare two solutions.", changes]]})};
+      }
       return {ok: true, json: async () => ({...data, messages: [["Tutor", "Start with geometry?"]]})};
     });
   await new Promise(setImmediate);
@@ -53,6 +58,16 @@ async function main() {
   assert.match(live.content(), /Previous attempt/);
   await live.act("focus/fitted");
   assert.equal(calls[2].skill, "fitted");
+  assert.match(live.content(), /Update goals/);
+  live.act("progress");
+  assert.match(live.content(), /Update goals/);
+  await live.act("goals");
+  assert.equal(calls[3].action, "goals");
+  assert.match(live.content(), /Goals updated/);
+  assert.match(live.content(), /Relate &lt;two&gt; examples/);
+  live.act("progress");
+  assert.match(live.content(), /Recent goal changes/);
+  assert.match(live.content(), /Check uniqueness/);
   console.log("PASS offline choices, PDF, progress, live opening and topic changes");
 }
 main().catch(e => {console.error(e); process.exitCode = 1;});

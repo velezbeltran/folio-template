@@ -10,6 +10,10 @@ Open with a concrete suggestion and invite the learner to choose. Follow request
 
 Only assess work the learner showed. Separate the skill assessed from the next focus. Record help and the reason for each assessment. Keep unverified claims, plans and explanations as discussion. Never infer speech or listening performance from typed work. Apply the rules in `mastery.py`. Use the live app for logging during a session. Stop it before editing a course by hand.
 
+## Updating goals
+
+Use the tutor's explicit goal decisions only on learner request or when a concrete learning need or demonstrated change warrants it. Explain the reason and the specific change. Keep skill IDs stable, preserve earlier evidence, and archive only on request. Record observed work separately from deliberate score changes. Follow the evidence requirements in `goals.py` and `mastery.py`. Never schedule goal edits or give credit for a request.
+
 ## Course and manuscript
 
 Use `python3 folio.py new SLUG` to start or `--from least-squares` to copy a fictional subject. Give every skill a permanent ID, an observable goal, a chapter label and a list of prerequisites. Define each new term and symbol in context. Keep shared conventions under 3,500 characters and each chapter under 12,500. Read [BOOK_GUIDE.md](BOOK_GUIDE.md) before editing.

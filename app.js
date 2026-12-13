@@ -40,9 +40,12 @@ function total() {
     ? `<p>Prior diagnostic · ${scores.reduce((n, s) => n + s.level, 0)}/${scores.length * 5} (provisional)</p>` +
       tiny("Verified here")
     : "";
-  return imported + `<div class="score"><strong>${m.points}</strong> / ${m.maximum} points</div>
+  return (
+    imported +
+    `<div class="score"><strong>${m.points}</strong> / ${m.maximum} points</div>
     <progress aria-label="Mastery points" value="${m.points}" max="${m.maximum}"></progress>
-    <p>${m.goals} of ${m.total} goals reached</p>`;
+    <p>${m.goals} of ${m.total} goals reached</p>`
+  );
 }
 
 function bookInfo() {
@@ -57,11 +60,31 @@ function bookInfo() {
   )}</p>`;
 }
 
+function goalChanges(changes, heading = "Goals updated") {
+  if (!changes) return "";
+  if (!changes.length) return tiny("Goals reviewed · No changes saved");
+  return `<section class="goal-update">${tiny(heading)}
+    ${changes
+      .map(
+        (c) => `<div class="goal-item">
+      <strong>${esc(c.title)}</strong>
+      <div>${c.before ? `<span>${esc(c.before)}</span> → ` : ""}${esc(c.after)}</div>
+      <p>${esc(c.reason)}</p>
+    </div>`,
+      )
+      .join("")}
+  </section>`;
+}
+
+function goalButton() {
+  return demo ? "" : btn("goals", "Update goals");
+}
+
 function study() {
   const transcript = messages
     .map(
-      ([role, text]) =>
-        `<div class="message ${role === "You" ? "user" : ""}">${tiny(role)}${text}</div>`,
+      ([role, text, changes]) =>
+        `<div class="message ${role === "You" ? "user" : ""}">${tiny(role)}${text}${goalChanges(changes)}</div>`,
     )
     .join("");
   let composer;
@@ -92,7 +115,15 @@ function study() {
       <div aria-live="polite" class="thread">${intro}${transcript}</div>
       <div class="actions">${composer}</div>
     </div><aside>
-      ${side("Course goal", `<p>${esc(state.meta.goal)}</p>`)}
+      ${side(
+        "Course goal",
+        `<p>${esc(state.meta.goal)}</p>` +
+          (demo
+            ? ""
+            : tiny("Current focus") +
+              `<p>${esc(current.label)}</p>` +
+              goalButton()),
+      )}
       ${side("Mastery", total() + btn("progress", "See skills and evidence →", "link"))}
       ${side(
         "Textbook",
@@ -174,7 +205,10 @@ function mastery() {
     integration: "One final problem combining your skills remains.",
     complete: "Mixed assessment complete.",
   };
+  const archived = state.meta.skills.filter((s) => s.archived);
+  const history = (state.updates || []).slice().reverse();
   const rows = state.meta.skills
+    .filter((s) => !s.archived)
     .map((s) => {
       const p = state.stats[s.id];
       const prior = state.prior?.scores?.[s.id];
@@ -201,11 +235,30 @@ function mastery() {
       </div></details>`;
     })
     .join("");
-  return `<div class="column">${tiny("Mastery goals")}<h1>${esc(state.meta.title)}</h1>${rows}</div>
+  const latest = history.length
+    ? `<details class="goal-log">
+    <summary>Recent goal changes</summary>
+    ${history.map((item) => goalChanges(item.changes, date(item.date))).join("")}</details>`
+    : "";
+  const inactive = archived.length
+    ? `<details class="goal-log">
+    <summary>Archived goals (${archived.length})</summary>
+    ${archived.map((s) => `<p>${esc(s.label)}</p>`).join("")}
+    <p>Ask your tutor to restore a goal and its evidence.</p></details>`
+    : "";
+  return `<div class="column">${tiny("Mastery goals")}<h1>${esc(state.meta.title)}</h1>
+    ${
+      demo
+        ? ""
+        : `<div class="goal-actions"><p>${esc(state.meta.goal)}</p>
+      ${goalButton()}<p class="quiet">Ask the tutor to review the plan now, or describe a change in Study.</p>
+      ${latest}</div>`
+    }
+    ${rows}${inactive}</div>
     <aside>${side("Course progress", total() + `<p>${stages[m.stage]}</p>`)}
     ${side(
       "How points work",
-      "<p>Each skill needs two distinct demonstrations, including one unaided recall. A missed review can lower a score.</p>" +
+      "<p>Your tutor explains each score change. An increase needs two distinct demonstrations, including one unaided recall. A missed review can lower a score.</p>" +
         m.rubric
           .map((v, i) => `<p class="outline"><b>${i}</b>${esc(v)}</p>`)
           .join(""),
@@ -271,12 +324,15 @@ function monitor() {
 
 async function request(action, params = {}) {
   busy = true;
+  if (action === "goals") view = "study";
   $("notice").textContent =
     action === "start"
       ? "Starting your Codex session…"
-      : ["turn", "focus"].includes(action)
-        ? "Codex is thinking…"
-        : "Updating…";
+      : action === "goals"
+        ? "Your tutor is reviewing the goals…"
+        : ["turn", "focus"].includes(action)
+          ? "Codex is thinking…"
+          : "Updating…";
   if (action === "turn") {
     messages = messages.concat([["You", "<p>" + esc(draft) + "</p>"]]);
     draft = "";
@@ -284,17 +340,17 @@ async function request(action, params = {}) {
   paint();
   if (action === "turn") $("composer").scrollIntoView({ block: "nearest" });
   try {
-    const previous = state.stats;
     const result = await send(action, params);
     ({ state, version, focus, messages, book } = result);
     D.model = result.model;
     preview = false;
-    const changes = state.meta.skills.filter(
-      (s) => previous[s.id].level !== state.stats[s.id].level,
-    );
-    $("notice").textContent = changes
-      .map((s) => s.label + " · " + state.stats[s.id].level + "/5")
-      .join(" · ");
+    const changes = messages.at(-1)?.[2];
+    $("notice").textContent =
+      ["turn", "goals", "focus"].includes(action) && changes?.length
+        ? "Goals updated · See Progress for details"
+        : "";
+    if (action === "goals" || (action === "turn" && changes?.length))
+      view = "study";
     if (action === "turn" || action === "reset") draft = "";
     if (action === "focus" || action === "reset") view = "study";
   } catch (e) {

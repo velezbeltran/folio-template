@@ -541,3 +541,35 @@ progress::-moz-progress-bar {
     max-width: 62%;
   }
 }
+
+.goal-update {
+  border-left: 2px solid var(--green);
+  margin: 18px 0 12px;
+  background: #f0f4ed;
+  padding: 14px 18px;
+  font: 15px/1.5 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+.goal-item {
+  margin-top: 10px;
+}
+.goal-item span {
+  color: var(--soft);
+}
+.goal-item p,
+.message .goal-item p {
+  margin: 4px 0;
+  font: inherit;
+  color: var(--soft);
+}
+.goal-actions {
+  margin: 0 0 24px;
+}
+.goal-log {
+  margin: 16px 0;
+}
+.goal-log summary {
+  color: var(--green);
+  cursor: pointer;
+  font: 600 15px/1.5 system-ui, sans-serif;
+}

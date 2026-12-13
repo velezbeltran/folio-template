@@ -44,7 +44,17 @@ for line in sys.stdin:
             answer = dict(reply="Where would you like to begin?" if turns == 1 else "What is $x^2$?",
                           focus="kernel", skill="kernel", outcome="discussion", task="", evidence="",
                           insight="Consider an example.", resume="Test a new case.", phase="practice",
-                          level=0, edge=False, teach=False, recall=False, review=False)
+                          level=0, goal_updates=[], edge=False, teach=False, recall=False, review=False)
+            assert data["outputSchema"]["properties"]["goal_updates"]["items"]["additionalProperties"] is False
+            if context.get("review_goals"):
+                assert "checks_by_goal" in context
+                answer["goal_updates"] = [dict(action="add", id="contrast", label="Compare two fits",
+                    chapter="projection", needs=["normal"], points=0, target=4,
+                    reason="A direct comparison will test the geometric argument.")]
+            elif turns == 3:
+                answer["goal_updates"] = [dict(action="revise", id="kernel", label="Explain coefficient ambiguity",
+                    chapter="coefficients", needs=["normal"], points=0, target=5,
+                    reason="Teach the distinction using two different solutions.")]
         assert set(data["outputSchema"]["required"]) == set(answer)
         turn = str(turns)
         send(id=message["id"], result={"turn": {"id": turn}})

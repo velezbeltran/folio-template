@@ -20,6 +20,11 @@ def reply(task="Example", **changes):
     return {**result, **changes}
 
 
+def change(action, key="normal", **kwargs):
+    return {**dict(action=action, id=key, label="", chapter="", target=0, points=0,
+                   needs=[], reason="The comparison clarifies the main idea."), **kwargs}
+
+
 def event(task, day=0, **kwargs):
     return dict(reply(task, **kwargs), date=(DAY + dt.timedelta(days=day)).isoformat())
 
@@ -142,7 +147,7 @@ class CourseTests(unittest.TestCase):
         with patch("editor.draft", return_value=dict(latex=revised, summary="Added example.")) as edit, \
                 patch("textbook.compile_pdf", return_value=b"%PDF"):
             for i in range(4):
-                self.c.record(reply(str(i), recall=True))
+                self.c.record(reply(str(i), recall=True, goal_updates=[change("score", points=4)] if i == 3 else []))
                 s.editor.schedule("normal")
                 if i < 3:
                     edit.assert_not_called()
@@ -185,6 +190,84 @@ class CourseTests(unittest.TestCase):
         again = f.Session(f.Course("calc"))
         self.assertEqual(again.focus, "fitted")
         self.assertEqual(again.c.snapshot()["resume"], "Try varying a coordinate.")
+
+    def test_only_a_tutor_decision_moves_points(self):
+        self.c.record(reply("Fit one", recall=True))
+        self.c.record(reply("Fit two"))
+        self.assertEqual(self.c.snapshot()["stats"]["normal"]["level"], 0)
+        decision = change("score", "normal", points=4)
+        s = f.Session(self.c, interval=0)
+        with patch.object(s.tutor, "ask", return_value=reply(goal_updates=[decision])) as ask:
+            data = s.run(dict(action="goals", version=s.generation))
+        self.assertTrue(ask.call_args.args[0]["review_goals"])
+        self.assertEqual(len(ask.call_args.args[0]["checks_by_goal"]["normal"]), 2)
+        self.assertEqual(data["messages"][-1][2][0]["after"], "4/5")
+        self.assertEqual(data["state"]["mastery"]["points"], 4)
+        self.assertEqual(len(data["state"]["stats"]["normal"]["checks"]), 2)
+        self.assertEqual(self.c.events[-1]["outcome"], "discussion")
+        self.c.record(reply("Another", outcome="missed", review=True))
+        self.assertEqual(self.c.snapshot()["mastery"]["points"], 4)
+        self.c.record(reply(outcome="discussion", goal_updates=[change("score", "normal", points=3)]))
+        self.assertEqual(f.Course("calc").snapshot()["mastery"]["points"], 3)
+
+    def test_discussion_and_opening_never_award_points(self):
+        s = f.Session(self.c, interval=0)
+        with patch.object(s.tutor, "ask", return_value=reply(goal_updates=[change("score", points=5)])):
+            s.run(dict(action="start", version=s.generation))
+        self.assertEqual(len(self.c.events), 0)
+        with self.assertRaisesRegex(ValueError, "evidence"):
+            self.c.record(reply(outcome="discussion", goal_updates=[change("score", points=5)]))
+        self.assertEqual(self.c.snapshot()["mastery"]["points"], 0)
+        with patch.object(s.tutor, "ask", return_value=reply(outcome="discussion", goal_updates=[])):
+            result = s.run(dict(action="goals", version=s.generation))
+        self.assertEqual(result["messages"][-1][2], [])
+        self.assertEqual(result["state"]["updates"], [])
+
+    def test_tutor_can_adapt_plan_and_keep_evidence(self):
+        s = f.Session(self.c, interval=0)
+        add = change("add", "contrast", label="Compare two solutions", chapter="projection", target=4)
+        with patch.object(s.tutor, "ask", return_value=reply(goal_updates=[add])) as ask:
+            data = s.run(dict(action="turn", text="I'm confusing two ideas.", version=s.generation))
+        self.assertFalse(ask.call_args.args[0]["review_goals"])
+        self.assertEqual(data["state"]["mastery"]["total"], 5)
+        self.assertEqual(data["messages"][-1][2][0]["reason"], add["reason"])
+        self.c.record(reply(skill="contrast", focus="contrast", goal_updates=[
+            dict(add, action="revise", target=5, label="Contrast distinct solutions", needs=["normal"])]))
+        self.c.record(reply(outcome="discussion", goal_updates=[change("archive", "contrast")]))
+        loaded = f.Course("calc")
+        self.assertNotIn("contrast", loaded.snapshot()["stats"])
+        self.assertIn("contrast", [s["id"] for s in loaded.brief("normal")["archived"]])
+        loaded.record(reply(outcome="discussion", goal_updates=[change("restore", "contrast")]))
+        state = f.Course("calc").snapshot()
+        self.assertEqual(state["stats"]["contrast"]["target"], 5)
+        self.assertEqual(len(state["stats"]["contrast"]["checks"]), 1)
+        self.assertEqual(len(state["updates"]), 4)
+
+    def test_invalid_batch_and_external_edits(self):
+        config = self.c.config.read_bytes()
+        add = change("add", "contrast", label="Compare two fits", chapter="projection", target=4)
+        for bad in [dict(add, id="loop", needs=["loop"]), dict(add, id="bad", chapter="invalid"),
+                    change("archive", "normal"), change("score", points=4)]:
+            with self.assertRaises(ValueError):
+                self.c.record(reply(goal_updates=[add, bad]))
+            self.assertEqual(self.c.config.read_bytes(), config)
+            self.assertEqual(self.c.events, [])
+        self.c.config.write_text(f.encode({**self.c.meta, "goal": "My new goal"}))
+        with self.assertRaisesRegex(ValueError, "changed on disk"):
+            self.c.record(reply(goal_updates=[add]))
+        self.assertIn("My new goal", self.c.config.read_text())
+
+    def test_main_goal_updates_pdf(self):
+        s = f.Session(self.c, interval=0)
+        goal = change("course", "", label="Distinguish unique fits from unique coefficients.")
+        with patch.object(s.tutor, "ask", return_value=reply(outcome="discussion", goal_updates=[goal])), \
+                patch("textbook.compile_pdf", return_value=b"%PDFnew"):
+            result = s.run(dict(action="turn", text="Change my objective.", version=s.generation))
+        self.assertEqual(result["state"]["meta"]["goal"], goal["label"])
+        self.assertEqual(f.Course("calc").meta["goal"], goal["label"])
+        self.assertEqual(s.editor.pdf(), b"%PDFnew")
+        self.assertEqual((self.folder/"book.pdf").read_bytes(), b"%PDFnew")
+
 
     def test_legacy_import(self):
         path = self.root / "legacy"

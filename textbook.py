@@ -148,7 +148,7 @@ def engine():
 
 
 def digest(meta, notes, sources):
-    raw = json.dumps([meta, notes, list(sources.items())], ensure_ascii=False)
+    raw = json.dumps([meta["title"], meta["goal"], notes, list(sources.items())], ensure_ascii=False)
     return hashlib.sha256(raw.encode()).hexdigest()
 
 

@@ -70,6 +70,17 @@ class Editor:
                 book.atomic(self.output, self.cached)
             return self.cached
 
+    def refresh_goal(self, pdf):
+        # Called under the editor lock. An old draft contains the previous preface.
+        self.cached = pdf
+        if self.pending:
+            self.pending = None
+            self.message = "The course goal changed. Request a fresh draft."
+        try:
+            book.atomic(self.output, pdf)
+        except OSError:
+            self.message = "Goal saved. Rebuild the local PDF to refresh its preface."
+
     def schedule(self, skill, manual=False):
         with self.lock:
             c = self.course
@@ -78,9 +89,10 @@ class Editor:
                 if manual:
                     raise ValueError("Finish the current book update first.")
                 return
-            if not manual and (not self.interval or count - self.cursor < self.interval):
+            turns = [e for e in c.events[self.cursor:] if not e.get("review_goals")]
+            if not manual and (not self.interval or len(turns) < self.interval):
                 return
-            recent = c.events[self.cursor:][-24:]
+            recent = turns[-24:]
             if not manual:
                 candidates = [e for e in recent if e["insight"] or e["outcome"] != "discussion"]
                 if not candidates:
@@ -94,6 +106,7 @@ class Editor:
             pos = keys.index(key)
             payload = dict(key=key, chapter=sources[key], goal=c.meta["goal"],
                            conventions=c.notation, contents=c.titles,
+                           chapter_goals=[s["label"] for s in c.active().values() if s["chapter"] == key],
                            background={k: v for k, v in c.prior.get("scores", {}).items()
                                        if c.skills[k]["chapter"] == key},
                            neighbors=[sources[k][:2300] for k in keys[max(0, pos-1):pos+2] if k != key],
@@ -129,6 +142,8 @@ class Editor:
             display = dict(summary=summary, diff=patch, key=key)
             revision = dict(text=text, display=display, pdf=pdf, count=count, sources=sources)
             with self.lock:
+                if payload["goal"] != c.meta["goal"]:
+                    raise ValueError("The course goal changed. Request a fresh draft.")
                 if manual:
                     self.pending = revision
                     self.message = "A draft is ready for review."
