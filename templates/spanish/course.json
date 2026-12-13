@@ -1,0 +1,33 @@
+{
+  "title": "Telling stories in Spanish",
+  "goal": "Tell a short story in Spanish, moving between background and events, and explain how a change of tense would change the story.",
+  "outline": [
+    "Choose a viewpoint on the past",
+    "Write and retell a story"
+  ],
+  "skills": [
+    {
+      "id": "identify",
+      "label": "Explain a tense choice in a new passage",
+      "chapter": "past",
+      "needs": []
+    },
+    {
+      "id": "write",
+      "label": "Write a scene and an interruption",
+      "chapter": "past",
+      "needs": [
+        "identify"
+      ]
+    },
+    {
+      "id": "speak",
+      "label": "Retell a story aloud without a script",
+      "chapter": "practice",
+      "needs": [
+        "write"
+      ],
+      "modality": "speech"
+    }
+  ]
+}

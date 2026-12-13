@@ -1,0 +1,11 @@
+{
+  "title": "The geometry of least squares",
+  "goal": "Explain which parts of a least-squares solution are unique, and prove exactly when.",
+  "outline": ["Projection and residuals", "Coefficient ambiguity", "What changes with new data?", "Next module · Ridge regression"],
+  "skills": [
+    {"id":"normal", "label":"Derive the normal equations", "chapter":"projection", "needs":[]},
+    {"id":"fitted", "label":"Prove the fitted vector is unique", "chapter":"projection", "needs":["normal"]},
+    {"id":"kernel", "label":"Describe all minimizing coefficients", "chapter":"coefficients", "needs":["normal"]},
+    {"id":"predict", "label":"Test uniqueness on a new input", "chapter":"practice", "needs":["kernel","fitted"]}
+  ]
+}

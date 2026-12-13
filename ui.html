@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Folio</title>
+<style>/*CSS*/</style>
+<body>
+<header>
+  <div class="brand"><span class="mark"></span>Folio</div>
+  <nav id="tabs"></nav><div id="mode"></div>
+</header>
+<div id="notice" role="status"></div>
+<main id="app"></main>
+<div id="printed"></div>
+<script>
+"use strict";
+const D=/*DATA*/;
+const $=id=>document.getElementById(id);
+const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const btn=(name,label,kind='minor')=>'<button class="'+kind+'" data-do="'+esc(name)+'">'+esc(label)+'</button>';
+const tiny=t=>'<div class="tiny">'+esc(t)+'</div>';
+const number=i=>String(i+1).padStart(2,'0');
+const label=(txt,body)=>'<section class="side">'+tiny(txt)+body+'</section>';
+const date=d=>d?new Date(d+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}):'—';
+const demo=D.mode==='demo', printOnly=D.mode==='book';
+let S=D.state, version=D.version, focusId=S.pick, view=printOnly?'book':'study',
+  stage=0, choice, pending, old=false, messages=[], busy=false, draft='', notice='', current=S.chapters[0].id;
+const skill=()=>S.meta.skills.find(s=>s.id===focusId);
+const chapter=id=>S.chapters.find(c=>c.id===id);
+const focusChapter=()=>chapter(skill().chapter);
+const toc=()=>S.chapters.map((c,i)=>btn('read/'+c.id,number(i)+'    '+c.title,'item '+(c.id===current?'selected':''))).join('');
+const who=m=>'<div class="message '+(m[0]==='You'?'user':'')+'">'+tiny(m[0])+m[1]+'</div>';
+const nudge=()=>'<p class="quiet">'+esc(S.why)+'</p>';
+const revisionNote=()=>pending?btn('preview','Review proposed edit','primary'):'';
+function edition(){
+  const title=esc(S.meta.title);
+  return '<section class="cover">'+tiny('Folio   /   Study edition')+'<h1>'+title+'</h1><h2>Contents</h2>'+
+    S.chapters.map((c,i)=>'<a href="#print-'+c.id+'"><b>'+number(i)+'</b>'+esc(c.title)+'</a>').join('')+
+    '<div class="conventions"><h2>Conventions</h2>'+S.notation+'</div></section>'+
+    S.chapters.map((c,i)=>'<article class="leaf">'+tiny('Chapter '+number(i)+'     /     '+S.meta.title)+
+    c.html.replaceAll('id="','id="print-').replaceAll('href="#','href="#print-')+'</article>').join('');
+}
+function study(){
+  const f=skill(), p=S.stats[f.id], ch=focusChapter(), e=p.checks.at(-1);
+  const intro='<h1>'+esc(f.label)+'</h1>';
+  const right=label('Study goal','<h3>'+esc(S.meta.title)+'</h3><p>'+esc(S.meta.goal)+'</p>')+
+    label('Last check'+(e?'   /   '+date(e.date):''),'<h3>'+esc(p.status)+'</h3><p>'+esc(e?e.evidence:'No assessment yet.')+'</p>'+
+    btn('progress','View evidence →','link'))+
+    label('In the book',btn('read/'+ch.id,ch.title+' →','link')+
+      (demo?'':'<p>'+ (pending?revisionNote():btn('propose','Propose a chapter edit'))+'</p>'))+
+    (demo?label('About this example','<p>This lesson uses fictional answers. Reload to reset your changes.</p><p><a href="least-squares.pdf" target="_blank" rel="noopener">Read the sample PDF</a></p><p><a href="https://github.com/velezbeltran/folio-template" target="_blank" rel="noopener">Get the template on GitHub</a></p>'+btn('restart','Restart example','link')):label('Session',btn('new','Start fresh')));
+  let body='', actions='';
+  if(demo){
+    body=who(['Tutor',D.question]);
+    if(stage===0) actions=tiny('Choose a sample reply')+btn('solve','Give a full solution','primary')+btn('hint','Ask for a hint');
+    if(stage>=1) body+=who(['You',choice.pair[0]])+who(['Tutor',choice.pair[1]]);
+    if(stage===1) actions=tiny('Attempt saved   /   One suggested change')+revisionNote()+btn('delay','Keep the chapter');
+    if(stage===2) actions=tiny('Lesson complete')+btn('later','Return six weeks later →','primary')+btn('progress','Check progress');
+    if(stage>=3){
+      body=who(['Tutor',D.laterQuestion]);
+      actions=tiny('Try it on paper before revealing the answer')+btn('answer','Reveal solution','primary');
+      if(stage===4){
+        body+=who(['Solution',D.solution]);
+        actions='<p class="quiet">Viewing a solution adds no evidence of independent recall.</p>'+btn('restart','Restart example','primary');
+      }
+    }
+  }else{
+    body=messages.filter(m=>m[2]===focusId).map(who).join('');
+    if(!body) body='<div class="message">'+tiny('Where to begin')+'<p>'+esc(focusId===S.pick?S.why:'You selected this objective.')+'</p>'+
+      (S.resume?'<p class="quiet">'+esc(S.resume)+'</p>':'')+btn('begin','Ask the first question','primary')+'</div>';
+    actions='<form id="composer"><textarea id="draft" rows="3" maxlength="6000" placeholder="Reply or ask a question. Use $…$ for math." aria-label="Your message">'+esc(draft)+'</textarea>'+
+      '<div class="line"><span>Shift + Enter for a new line</span>'+btn('send','Send','primary')+'</div></form>';
+  }
+  return '<div class="column">'+tiny((demo?'Example session':'Study session')+'   /   '+date(S.today))+intro+body+
+      '<div class="actions">'+actions+'</div></div><aside>'+right+'</aside>';
+}
+function book(){
+  const c=chapter(current), i=S.chapters.indexOf(c), editing=pending&&pending.key===current;
+  let panel=label('Contents',toc())+label('Edition',btn('print','Print / Save PDF')+
+    '<p class="quiet">Includes the current book and its conventions. Pending edits are excluded.</p>');
+  if(!printOnly) panel+=label('Lesson',btn('study','Return to study →','link')+(pending&&!editing?revisionNote():''));
+  const changes=editing?'<div class="revision">'+tiny('Proposed edit   /   Chapter '+number(i))+
+     '<p>'+esc(pending.summary)+'</p>'+btn('toggle',old?'Show proposed version':'Show original')+
+     btn('accept','Accept edit','primary')+btn('delay','Discard','link')+
+     '<details><summary>View Markdown diff</summary><pre>'+esc(pending.diff)+'</pre></details></div>':'';
+  return '<div class="column">'+changes+'<article>'+tiny('Chapter '+number(i)+'   /   '+(editing?(old?'Original':'Proposed'):S.meta.title))+
+    (editing&&!old?pending.after:c.html)+'</article><div class="chapterNav">'+
+    (i?btn('read/'+S.chapters[i-1].id,'← Previous chapter','link'):'<span></span>')+
+    (i<S.chapters.length-1?btn('read/'+S.chapters[i+1].id,'Next chapter →','link'):'')+
+    '</div><details class="notes"><summary>Conventions</summary>'+S.notation+'</details></div><aside>'+panel+'</aside>';
+}
+function progress(){
+  const list=S.meta.skills.map((s,i)=>{
+    const p=S.stats[s.id];
+    const checks=p.checks.slice().reverse().map(e=>'<div class="check">'+tiny(date(e.date)+'   /   '+e.outcome)+'<b>'+esc(e.task)+'</b><p>'+esc(e.evidence)+'</p></div>').join('');
+    const needs=s.needs.map(id=>S.meta.skills.find(k=>k.id===id).label).join(' · ');
+    return '<details class="row" '+(focusId===s.id?'open':'')+'><summary><span>'+
+     esc(s.label)+'</span><strong>'+esc(p.status)+'</strong></summary><div class="inner">'+
+     (needs?'<p>Builds on '+esc(needs)+'</p>':'')+
+     (p.last?'<p class="quiet">Last tested '+date(p.last)+' &nbsp; · &nbsp; Review '+date(p.due)+(p.review?' (due)':'')+'</p>':'')+
+     (demo?'':btn('learn/'+s.id,'Study this skill','primary'))+btn('read/'+s.chapter,'Open chapter')+checks+'</div></details>';
+  }).join('');
+  return '<div class="column">'+tiny('Evidence through '+date(S.today))+'<h1>'+esc(S.meta.title)+'</h1><p class="intro">'+esc(S.meta.goal)+'</p>'+
+    list+'<p class="quiet foot">“Recalled later” records independent work on at least two different dates since the last miss or hint. An overdue review does not erase earlier work.</p></div>'+
+    '<aside>'+label('Suggested focus','<h3>'+esc(S.meta.skills.find(s=>s.id===S.pick).label)+'</h3>'+nudge()+
+      (demo?btn('study','Back to the example →','link'):btn('learn/'+S.pick,'Continue →','link')))+
+     label('Course outline',S.meta.outline.map((s,i)=>'<p class="outline"><b>'+number(i)+'</b>'+esc(s)+'</p>').join(''))+'</aside>';
+}
+function paint(){
+  document.title=S.meta.title+' · Folio';
+  $('mode').textContent=demo?'Guided example':printOnly?'Reading edition':'Local · Codex';
+  $('tabs').innerHTML=(printOnly?['book']:['study','book','progress']).map(v=>btn(v,v[0].toUpperCase()+v.slice(1),'tab '+(v===view?'on':''))).join('');
+  $('app').innerHTML=({study,progress,book})[view]();
+  $('notice').textContent=notice;
+  $('printed').innerHTML=edition();
+}
+function showPage(next){view=next;paint();window.scrollTo(0,0)}
+async function request(action,text=''){
+  busy=true;
+  $('notice').textContent=action==='propose'?'Reviewing the chapter…':action==='turn'?'Waiting for Codex…':'Saving…';
+  document.body.classList.add('busy');
+  if($('draft')) $('draft').readOnly=true;
+  try{
+    const r=await fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,text,version,skill:focusId})});
+    const data=await r.json();
+    if(!r.ok) throw Error(data.error||'Request failed.');
+    S=data.state;version=data.version;
+    if(action==='turn'){
+      messages.push(['You',data.messages[0],focusId],['Tutor',data.messages[1],focusId]);
+      pending=null;draft='';notice=data.outcome==='discussion'?'':('Attempt saved · '+data.outcome);
+    }else if(action==='propose'){
+      pending=data.proposal;notice=data.note||'';
+      if(pending){current=pending.key;old=false;view='book'}
+    }else if(action==='accept'){
+      pending=null;notice='Your local chapter has been saved.';view='book';
+    }else if(action==='discard'){
+      pending=null;notice='Edit discarded. Your evidence is unchanged.';view='study';
+    }else if(action==='reset'){
+      messages=[];draft='';pending=null;focusId=S.pick;notice='Fresh session. Saved evidence is still available.';
+    }
+    paint();
+    if(action==='turn'){
+      $('draft').focus({preventScroll:true});
+      $('composer').scrollIntoView({block:'end'});
+    }
+    else window.scrollTo(0,0);
+  }catch(e){$('notice').textContent=e.message}
+  finally{busy=false;document.body.classList.remove('busy');if($('draft')) $('draft').readOnly=false}
+}
+function act(a){
+  if(busy)return;
+  notice='';
+  if(a==='study'||a==='progress')return showPage(a);
+  if(a==='book'){if(!printOnly)current=pending?pending.key:focusChapter().id;return showPage('book')}
+  if(a.startsWith('read/')){current=a.slice(5);return showPage('book')}
+  if(a.startsWith('learn/')){focusId=a.slice(6);draft='';return showPage('study')}
+  if(a==='print')return window.print();
+  if(a==='toggle'){old=!old;return paint()}
+  if(a==='preview'){if(pending.skill)focusId=pending.skill;current=pending.key;old=false;return showPage('book')}
+  if(!demo){
+    if((a==='send'||a==='begin')&&pending){$('notice').textContent='Accept or discard the proposed edit before the next turn.';return}
+    if(a==='send'&&draft.trim())return request('turn',draft);
+    if(a==='begin')return request('turn','Start a new exercise. Ask one diagnostic question.');
+    if(a==='accept')focusId=pending.skill;
+    if(a==='propose'||a==='accept')return request(a);
+    if(a==='new'&&pending)return act('preview');
+    if(a==='new')return request('reset');
+    if(a==='delay'){focusId=pending.skill;return request('discard')}
+    return;
+  }
+  if(a==='restart'){stage=0;pending=null;old=false;S=D.state;focusId=S.pick}
+  if(a==='solve'||a==='hint'){old=false;choice=D.choices[a];S=choice.attempted;stage=1;pending=D.proposal}
+  if(a==='accept'||a==='delay'){
+    if(a==='accept')S=choice.edited;
+    notice=a==='accept'?'Example chapter revised. Print the edition from Book.':'Original chapter kept. The attempt is still recorded.';
+    pending=null;stage=2;
+  }
+  if(a==='later'){stage=3;S={...choice.later,chapters:S.chapters}}
+  if(a==='answer')stage=4;
+  showPage('study');
+  if(stage===1||stage===2)document.querySelector('.actions').scrollIntoView({block:'nearest'});
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button');
+  if(b){e.preventDefault();act(b.dataset.do);return}
+  const a=e.target.closest('a[href^="#"]');
+  if(!a)return;
+  e.preventDefault();
+  const id=a.getAttribute('href').slice(1);
+  if(!/^[a-z][a-z0-9-]*$/.test(id))return;
+  const c=S.chapters.find(ch=>(pending?.key===ch.id&&!old?pending.after:ch.html).includes('id="'+id+'"'));
+  if(c){current=c.id;showPage('book');document.querySelector('article #'+id)?.scrollIntoView({block:'center'})}
+});
+document.addEventListener('submit',e=>{e.preventDefault();act('send')});
+document.addEventListener('input',e=>{if(e.target.id==='draft')draft=e.target.value});
+document.addEventListener('keydown',e=>{if(e.target.id==='draft'&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();act('send')}});
+paint();
+</script>
+</body></html>
