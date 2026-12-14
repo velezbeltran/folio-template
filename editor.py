@@ -30,6 +30,22 @@ If there is no substantial improvement, leave latex empty. Do not invent progres
 """
 
 
+AUTOMATIC_REVIEW = """For an automatic review only
+
+Read the exchanges together. Ask what a reader returning months later would still need. Give
+priority to correcting a mathematical error, filling a gap in a definition or proof, or
+explaining a central idea that repeatedly caused difficulty. A single illuminating insight can
+be enough. A tutor suggestion is a lead, and a change in a score by itself is no reason to
+edit.
+
+Choose the most valuable coherent improvement that fits one chapter. Prefer refining an
+existing passage to appending a new section. Omit routine practice, incidental questions and
+alternate examples that teach the same point. If nothing materially improves the book, leave
+it unchanged.
+
+"""
+
+
 def book_guide():
     return (Path(__file__).parent / "BOOK_GUIDE.md").read_text(encoding="utf-8")
 
@@ -52,9 +68,11 @@ def nearby_chapters(sources, key, budget=32000):
 
 def draft(payload, model, effort):
     fields = {"latex": "string", "summary": "string"}
+    instructions = RULES
     if payload.get("automatic"):
         fields["key"] = payload["editable_chapters"]
-    writer = Codex(RULES + book_guide(), model, effort)
+        instructions += AUTOMATIC_REVIEW
+    writer = Codex(instructions + book_guide(), model, effort)
     try:
         return writer.ask(dict(payload, commands=sorted(book.COMMANDS),
                                environments=sorted(book.ENVIRONMENTS)),
