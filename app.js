@@ -237,7 +237,7 @@ function study() {
   const transcript = messages
     .map(
       ([role, text, changes, detail]) =>
-        `<article aria-label="${esc(role)}" class="message ${role === "You" ? "user" : ""}">${activityLine(detail)}${role === "Book editor" ? tiny(role) : ""}${text}${goalChanges(changes)}</article>`,
+        `<article aria-label="${esc(role)}" class="message ${role === "You" ? "user" : ""}">${activityLine(detail)}${role === "Book editor" ? tiny(role) : ""}${text}${goalChanges(changes)}${detail?.deferred ? tiny(esc(detail.deferred)) : ""}</article>`,
     )
     .join("");
   let composer;
@@ -271,6 +271,7 @@ function study() {
     <aside>${side("Current focus", `<h3>${esc(area.name)}</h3>${current.area ? `<p>${esc(current.label)}</p>` : ""}`)}
       ${side("Mastery", total() + btn("progress", "View skill map", "link"))}
       ${side("Textbook", `<div id="bookState">${bookInfo()}</div>` + btn("book", "Open book", "link"))}
+      ${D.memory ? btn("history","Conversations")+btn("notes","Tutor notes") : ""}
       ${settings}
       ${demo ? "<p>Scripted example</p>" : btn("reset", "New conversation")}
     </aside></details>`;
@@ -327,6 +328,79 @@ function bookPage() {
     </aside>`;
 }
 
+let noteVersion, results = [], historyRequest = 0;
+
+function evidenceLink(ref) {
+  return !demo && D.memory && ref && /^[a-z0-9-]{1,72}$/.test(ref)
+    ? btn("exchange/" + ref, "View exchange", "link") : "";
+}
+
+function memoryPanel() {
+  const m = D.memory;
+  if (demo || !m) return "";
+  const observations = (m.updates || []).map(v=>`<p>${esc([v.note,v.priority].filter(Boolean).join(" "))} ${evidenceLink(v.ref)}</p>`).join("");
+  return `<section class="memory">
+    <div class="archive-bar"><h2>Tutor notes</h2>${btn("notes","Edit notes","link")}</div>
+    ${m.plan ? `<div class="note-body">${m.plan_html}</div>` : '<p class="quiet">Use reflection to identify patterns across sessions and suggest next steps.</p>'}
+    ${m.learner ? `<details><summary>Understanding and teaching strategies</summary><div class="note-body">${m.learner_html}</div></details>` : ""}
+    ${observations ? `<details open><summary>Recent observations</summary>${observations}</details>` : ""}
+    <div class="memory-tools">${m.busy ? "Reflecting…" : btn("reflect","Reflect on progress")}${btn("history","Conversations")}</div>
+    <div class="quiet" role="status">${esc(m.message || (m.at ? "Updated " + date(m.at.slice(0,10)) : "Reflection leaves scores and goals unchanged."))}</div>
+  </section>`;
+}
+
+async function saveMemory() {
+  const dialog = $("notes-dialog");
+  $("notes-error").textContent = "";
+  const controls = dialog.querySelectorAll("button");
+  controls.forEach(b => b.disabled = true);
+  try {
+    const res = await send("notes", {learner:$("learner-text").value,plan:$("plan-text").value,
+      auto:$("auto-reflect").checked,save:$("save-chats").checked,memory_revision:noteVersion});
+    version = res.version;
+    D.memory = res.memory;
+    dialog.close();
+    paint();
+    $("notice").textContent = D.memory.message;
+  } catch(e) { $("notes-error").textContent = e.message; }
+  finally { controls.forEach(b => b.disabled = false); }
+}
+
+async function findHistory(ref = "") {
+  const list = $("archive-list"), seq = ++historyRequest;
+  list.textContent = "Searching…";
+  try {
+    const res = await send("history", {query:$("query").value,ref});
+    if (seq !== historyRequest) return;
+    results = res.matches;
+    if (ref) {
+      if (results.length) return readHistory(0);
+      list.textContent = "This exchange was not saved or its transcript has been deleted.";
+      return;
+    }
+    list.innerHTML = results.map((v,i)=>`<button class="history-result" data-do="read/${i}">
+      <strong>${esc(v.at.replace("T"," ").slice(0,16))} · ${esc(v.skill || "Study")}</strong>
+      <span>${esc(v.excerpt)}</span></button>`).join("") ||
+      '<p class="quiet">No matching conversations. New sessions are saved locally when enabled in Tutor notes.</p>';
+    list.scrollTop = 0;
+  } catch(e) { list.textContent = e.message; }
+}
+
+async function readHistory(i) {
+  const list = $("archive-list"), hit = results[i], seq = ++historyRequest;
+  list.textContent = "Loading…";
+  try {
+    const res = await send("transcript", {id:hit.id});
+    if (seq !== historyRequest) return;
+    list.innerHTML = `<div class="archive-bar">${btn("find","Back to results","link")}${btn("forget/"+i,"Delete transcript","link")}</div>` +
+      res.rows.map(r=>`<article class="archived-turn" ${r.ref===hit.ref?'id="hit"':""}>
+        ${r.learner ? tiny("You")+r.learner : ""}
+        ${tiny(r.kind==="editor"?"Book editor":r.kind==="source"?r.ref:"Tutor")}${r.tutor}</article>`).join("");
+    list.scrollTop = 0;
+    if ($("hit")) $("hit").scrollIntoView({block:"nearest"});
+  } catch(e) { list.textContent = e.message; }
+}
+
 function mastery() {
   const m = state.mastery;
   if (m.assessed == null) return total();
@@ -354,7 +428,7 @@ function mastery() {
         (e) => `<div class="check">
       ${tiny(date(e.date) + " / " + e.outcome + (e.earned ? " / score after check " + e.earned + "/5" : " / awaiting a score"))}
       <b>${esc(e.task)}</b><p>${esc(e.evidence)}</p>
-      ${e.recall ? "<small>Unaided recall</small>" : ""}</div>`,
+      ${e.recall ? "<small>Unaided recall</small>" : ""} ${evidenceLink(e.ref)}</div>`,
       )
       .join("");
     return `<details class="row" ${s.id === focus ? "open" : ""}>
@@ -414,7 +488,7 @@ function mastery() {
       ${latest}</div>`
     }
     ${state.prior?.summary ? `<details class="goal-log" ${!m.points ? "open" : ""}><summary>Starting assessment</summary><p>${esc(state.prior.summary)}</p>${state.prior.source ? `<p class="quiet">${esc(state.prior.source)}</p>` : ""}</details>` : ""}
-    ${rows}${inactive}</div>
+    <div id="memory-panel">${memoryPanel()}</div>${rows}${inactive}</div>
     <aside>${side("Course progress", total() + `<p>${stages[m.stage]}</p>`)}
     ${side(
       "How points work",
@@ -488,14 +562,23 @@ async function send(action, params = {}) {
 
 function monitor() {
   clearTimeout(pollTimer);
-  if (!book.busy) return;
+  if (!book.busy && !D.memory?.busy) return;
   pollTimer = setTimeout(async () => {
     if (busy) return monitor();
     try {
       const update = await send("status");
       if (busy) return monitor();
+      const wasEditing = book.busy;
       book = update.book;
-      if (!book.busy) {
+      if (update.memory) {
+        const done = D.memory?.busy && !update.memory.busy;
+        D.memory = update.memory;
+        if (done) {
+          if ($("memory-panel")) $("memory-panel").innerHTML = memoryPanel();
+          $("notice").textContent = D.memory.message;
+        }
+      }
+      if (wasEditing && !book.busy) {
         if (view === "book") paint();
         if (view === "study") {
           if ($("editor-action")) $("editor-action").innerHTML = studyBookTools();
@@ -540,6 +623,7 @@ async function request(action, params = {}) {
   try {
     const result = await send(action, params);
     ({ state, version, focus, messages, book, plan } = result);
+    if (result.memory) D.memory = result.memory;
     for (const key of ["model","models","effort","speed"]) D[key] = result[key];
     if (action === "edit" || (action === "turn" && messages.at(-1)?.[0] === "Book editor")) {
       reading = true;
@@ -553,6 +637,7 @@ async function request(action, params = {}) {
       ["turn", "goals", "focus"].includes(action) && changes?.length
         ? "Skill map updated · See Progress for details"
         : "";
+    if (result.warning) $("notice").textContent = result.warning;
     if (action === "goals" || (action === "turn" && changes?.length))
       view = "study";
     if (["turn", "reset", "approve"].includes(action)) draft = "";
@@ -634,6 +719,38 @@ function act(action) {
     $("notice").textContent = "Restart Folio to load the updated tutor controls.";
     return;
   }
+  if (action === "notes") {
+    const m = D.memory;
+    noteVersion = m.revision;
+    $("learner-text").value = m.learner;
+    $("plan-text").value = m.plan;
+    $("auto-reflect").checked = m.auto;
+    $("save-chats").checked = m.save;
+    $("notes-error").textContent = "";
+    $("notes-dialog").showModal();
+    return;
+  }
+  if (action === "close-notes") return $("notes-dialog").close();
+  if (action === "save-notes") return saveMemory();
+  if (action.startsWith("exchange/")) {
+    $("archive-dialog").showModal();
+    $("query").value = "";
+    return findHistory(action.slice(9));
+  }
+  if (action === "history") {
+    $("archive-dialog").showModal();
+    $("query").value = "";
+    $("query").focus();
+    return findHistory();
+  }
+  if (action === "find") return findHistory();
+  if (action.startsWith("read/")) return readHistory(Number(action.slice(5)));
+  if (action === "close-history") return $("archive-dialog").close();
+  if (action.startsWith("forget/")) {
+    if (!window.confirm("Permanently delete this transcript and close the active chat? Your scores, evidence, notes and book are kept.")) return;
+    $("archive-dialog").close();
+    return request("forget",{id:results[Number(action.slice(7))].id,confirm:true});
+  }
   if (action === "models") {
     if (!D.models?.length) {
       $("notice").textContent = "Model choices load when Codex connects.";
@@ -700,7 +817,7 @@ document.addEventListener(
 );
 document.addEventListener("submit", (e) => {
   e.preventDefault();
-  act("send");
+  act(e.target.id === "find-chat" ? "find" : "send");
 });
 document.addEventListener("change", (e) => {
   if (e.target.id === "model-choice") modelDetails();
@@ -723,7 +840,7 @@ document.addEventListener("keydown", (e) => {
     !e.isComposing
   ) {
     e.preventDefault();
-    act("send");
+    act(e.target.id === "find-chat" ? "find" : "send");
   }
 });
 paint();

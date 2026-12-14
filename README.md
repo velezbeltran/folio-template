@@ -1,6 +1,6 @@
 # Folio
 
-Folio is a single-learner study app. Your signed-in Codex CLI runs a conversation and a separate textbook editor. Study follows the [tutor guide](TUTOR.md). A new learner starts with a short diagnostic. A returning learner gets a suggestion based on the latest handoff. You can redirect the conversation, ask for a proof or choose any skill from Progress. Book opens a PDF typeset from the local LaTeX manuscript.
+Folio is a single-learner study app. Your signed-in Codex CLI runs a conversation and a separate textbook editor. Study follows the [tutor guide](TUTOR.md). A new learner starts with a short diagnostic. A returning learner gets a suggestion based on the latest handoff and tutor notes. You can redirect the conversation, ask for a proof or choose any skill from Progress. Book opens a PDF typeset from the local LaTeX manuscript.
 
 GitHub Pages serves only **Coming soon** from `docs/`. The public repository contains the reusable app and fictional examples. Keep personal courses outside this repository or in its ignored `courses/` directory. Never put a course, PDF or walkthrough in `docs/`.
 
@@ -24,7 +24,17 @@ On first use this copies a fictional subject into `courses/least-squares/` with 
 
 In automatic mode Folio checks the Codex model list, prefers `gpt-6.3-astra` with high reasoning and otherwise uses the advertised default or first available model supporting the requested effort. The session shows the selected model. Set `FOLIO_CODEX` to an absolute CLI path to use a specific installation. If Codex rejects the model, choose an available ID in Codex and pass `--model ID`. Set `--effort high` to choose reasoning effort. The environment variables `FOLIO_MODEL` and `FOLIO_EFFORT` provide persistent defaults. Both tutor and editor use those settings.
 
-The server runs on your computer. Messages, relevant chapters, summaries and evidence go to Codex for inference under your account and can consume usage. No API key is stored in this project. The tutor starts in the personal course folder. It can read chapters and references and use available read-only Codex tools to check calculations. Material it inspects may be included in model context. The editor runs in a temporary directory. Both threads are ephemeral, with write access and approvals disabled. It keeps the chat in memory and saves compact assessments, insights and a handoff in `history.jsonl`. New conversation clears the visible chat and resumes from the latest handoff. It keeps scores and book changes.
+The server runs on your computer. Messages, relevant chapters, summaries and evidence go to Codex for inference under your account and can consume usage. No API key is stored in this project. The tutor starts in the personal course folder. It can read chapters and references and use available read-only Codex tools to check calculations. Material it inspects may be included in model context. The editor runs in a temporary directory. Both threads are ephemeral, with write access and approvals disabled. Folio saves assessments, insights and handoffs in `history.jsonl`. New conversation clears the visible chat and starts a fresh thread with the latest notes and handoff. It keeps scores and book changes.
+
+## Tutor memory
+
+Open **Progress → Tutor notes** to read your priorities, recent observations and the tutor's interpretation of your work. Use **Edit notes** to correct it or change your next steps. The files `LEARNER.md` and `PLAN.md` live inside your private course. Your teaching preferences live separately in `PROJECT_INSTRUCTIONS.md`.
+
+**Reflect on progress** asks a separate Codex thread to review recent observations, relevant excerpts, earlier assessments and the starting diagnostic. It can revise the notes and plan only. By default, it can also run at the tutor's request, after six new study records or when starting a new conversation with at least three new records. A concurrent edit takes precedence over an older reflection. Turn off background reflection in **Edit notes** to run it manually. Reflection uses your Codex allowance.
+
+**Session → Conversations** lets you search or delete saved exchanges. Folio saves completed study turns locally in `conversations/` by default. You can stop saving new transcripts independently under **Edit notes**. Deleting a transcript closes the live chat. It preserves assessments, teaching notes, the manuscript and any source documents. Correct notes separately when necessary.
+
+The tutor receives a compact opening brief and changes as the conversation continues. It can inspect evidence, search earlier exchanges, read a chapter, leave an observation or request a draft. Folio commits observations after a successful reply. Retries share a problem ID. An independent solution can supersede a hinted attempt without counting as a second problem. If a score increase lacks support, Folio keeps the work and explains why the increase was deferred.
 
 ## Make your own course
 
@@ -65,7 +75,7 @@ Folio keeps these preferences in the private course's PROJECT_INSTRUCTIONS.md an
 
 ## Book updates
 
-After four learner turns with something useful to review, a separate Codex thread reviews the relevant chapter, other chapters, notation, study evidence and the recent exchange. Both tutor and editor use the exposition guidelines in [BOOK_GUIDE.md](BOOK_GUIDE.md). The editor receives up to 12 recent exchanges from the current conversation (40,000 characters total, at most 9,000 per tutor reply), plus up to 32,000 characters of related chapters. New conversation clears this in-memory context. Only compact study records and revision history carry over. It may leave the text unchanged. Automatic revisions must preserve labels and pass a PDF build. Book shows the latest diff and an undo action. A compile checks layout and references. Review mathematical correctness yourself.
+After four learner turns with something useful to review, a separate Codex thread reviews the relevant chapter, other chapters, notation, study evidence and the recent exchange. Both tutor and editor use the exposition guidelines in [BOOK_GUIDE.md](BOOK_GUIDE.md). The editor receives up to 12 recent exchanges from the current conversation (40,000 characters total, at most 9,000 per tutor reply), plus up to 32,000 characters of related chapters. New conversation clears this in-memory context. The editor does not automatically load archived chats. It may leave the text unchanged. Automatic revisions must preserve labels and pass a PDF build. Book shows the latest diff and an undo action. A compile checks layout and references. Review mathematical correctness yourself.
 
 Use `--edit-every 8` for a longer interval or `--edit-every 0` for manual updates only. The course setting is `edit_every`. **Request an edit** lets you preview a draft PDF and accept or discard the change. The editor saves revisions in `.folio/`. The working PDF is `book.pdf` inside the course. Run `python3 folio.py book my-course` to rebuild it after a manual change.
 

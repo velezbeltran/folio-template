@@ -12,6 +12,8 @@ def progress(skill, events, today, target=4, initial=0):
     # A diagnostic sets the starting level. It does not invent attempts or recall.
     level = peak = initial
     supported = 0
+    aliases = {}
+    repair = False
     last = due = None
     for event in events:
         # Older records were scored automatically. New records carry an explicit
@@ -29,20 +31,36 @@ def progress(skill, events, today, target=4, initial=0):
         task = " ".join(event["task"].casefold().split()).rstrip(".?!")
         before = level
         if outcome == "missed":
-            demonstrations.clear()
+            # Preserve modern evidence. Require a fresh unaided success after a miss.
+            repair = True
             supported = 0
+            if legacy:
+                demonstrations.clear()
+                aliases.clear()
             if legacy and review:
                 level = max(0, level - 1)
         elif task and event["evidence"].strip():
             # Old logs lack recall evidence. Keep them without inventing a successful recall.
             cap = 3 if outcome == "assisted" else 4
             strength = min(cap, event.get("level", cap))
-            if task not in demonstrations:
-                demonstrations[task] = (strength, event)
+            problem = " ".join(event.get("problem","").casefold().split()) or task
+            key = aliases.get(problem, aliases.get(task, problem))
+            aliases[problem] = aliases[task] = key
+            # A later independent solution can replace a hinted attempt. Retries
+            # remain a single problem even when the task description changes.
+            prior_strength, prior = demonstrations.get(key, (0, {}))
+            if strength >= prior_strength:
+                best = event
+                if strength == prior_strength and event["outcome"] == prior.get("outcome"):
+                    best = dict(event, **{k: bool(event.get(k) or prior.get(k))
+                                          for k in ("recall","edge","teach")})
+                demonstrations[key] = (strength, best)
+            if outcome == "independent" and strength >= max(1,min(4,level)):
+                repair = False
             for candidate in range(1, 5):
                 support = [e for score, e in demonstrations.values() if score >= candidate]
                 solo = [e for e in support if e["outcome"] == "independent"]
-                if len(support) < 2 or not any(e.get("recall") for e in solo):
+                if repair or len(support) < 2 or not any(e.get("recall") for e in solo):
                     break
                 supported = max(supported, candidate)
                 if candidate == 4 and any(e.get("edge") for e in solo) and any(e.get("teach") for e in solo):
@@ -63,7 +81,7 @@ def progress(skill, events, today, target=4, initial=0):
                 ("Building evidence" if checks else "Unassessed"), best=peak,
                 last=last and last.isoformat(), due=due and due.isoformat(),
                 ready=level >= target, review=bool(due and due <= today), checks=checks,
-                demonstrations=len(demonstrations),
+                repair=repair, demonstrations=len(demonstrations),
                 recalled=any(e.get("recall") and e["outcome"] == "independent"
                              for _, e in demonstrations.values()))
 

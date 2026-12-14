@@ -20,3 +20,9 @@ __pycache__/
 *.py[cod]
 *.tmp
 *.log
+
+# Private learner notes and course-local transcripts
+LEARNER.md
+PLAN.md
+conversations/
+.folio/

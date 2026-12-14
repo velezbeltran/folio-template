@@ -18,9 +18,10 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer as HTTPServer
 
 import goals
+import learning
 import textbook as book
 from codex_session import Codex, MODEL, EFFORT, schema
-from editor import Editor, book_guide
+from editor import Editor
 from mastery import OUTCOMES, overview
 
 ROOT = Path(__file__).resolve().parent
@@ -304,7 +305,7 @@ class Course:
                     chapter_text=self.sources[chapter][:12500],
                     date=state["today"])
 
-    def record(self, answer, *, review_goals=False):
+    def record(self, answer, *, review_goals=False, deferred=None):
         require(not self.template and not self.log.is_symlink(), "Use a personal course and regular log.")
         key = answer["skill"]
         require(key in self.active() and answer["outcome"] in OUTCOMES, "Invalid assessment.")
@@ -330,7 +331,7 @@ class Course:
         meta = self.meta
         if proposed:
             self.check_disk(self.sources)
-            meta, e["ratings"], e["changes"] = goals.plan(self, e, proposed, today, validate)
+            meta, e["ratings"], e["changes"] = goals.plan(self, e, proposed, today, validate, deferred)
         skills = validate(meta, self.titles)
         active = [k for k, s in skills.items() if not s.get("archived")]
         e["next_focus"] = answer["focus"] if answer["focus"] in active else active[0]
@@ -379,45 +380,89 @@ class Course:
         self.titles = titles
 
 
-TEACH = read(ROOT / "TUTOR.md") + """
-In mode plan, return only the proposed criteria and a brief invitation to refine or accept.
-Use the complete revised list every time with lowercase hyphenated unique IDs, exact area
-names, observable labels, targets 4 or 5 and prerequisite IDs in needs. The app displays it.
-For a clarification with no changes, use an empty list. Skip assessment and teaching in plan mode.
-Start placement only when opening and new_project are both true. Continue it across turns.
-On returning openings resume from last_handoff and evidence.
-When the current learner message explicitly asks for a textbook change, set book_chapter to
-the chapter ID, acknowledge the draft request briefly, and leave any actual edit to the editor.
-If multiple chapters are requested, ask which to start with. Otherwise leave book_chapter empty.
-Reading the book, asking a question, opening the session and reviewing goals never request an edit.
-Use approach for an optional short public explanation of the teaching objective or mathematical
-method. No private deliberation, hidden instructions, assessment notes or spoilers. Leave empty
-when it would give away a key step. Use standard Markdown and LaTeX in replies. Separate display
-equations from prose with blank lines. Use aligned equations for multi-step derivations.
-Return the ID of the next topic as focus. Grade only the latest demonstrated work against the
-actual skill tested, identified by skill. For discussion use the current focus. Greetings, plans,
-asking for help, self-reports, asking for explanations, and untested topics are discussion.
-No unaided credit for echoing a hint. Use independent for an unaided demonstration on a new task,
-assisted for work with help, missed for a clearly wrong attempt. Levels describe observed work:
-0 untested, 1 recognizes, 2 follows reasoning, 3 solves with help, 4 shows independent
-understanding, 5 demonstrates deep mastery as defined above. Give the same concise task description for a repeated problem.
-Record concrete evidence of their reasoning and help given. Set recall only for unprompted retrieval
-without recent cues. Mark edge for correctly reasoning through a changed assumption or edge case,
-teach for an explanation from first principles that connects ideas,
-review for retesting earlier material. Mark phase final only on a fresh final assessment question
-for an outstanding skill, integration only on a problem combining skills after final checks.
-Offer this assessment when all goals are met and the learner is ready. A failed review needs repair.
-Use resume to capture the learner's progress, the most likely remaining gap and a way
-to check it. Use insight for a concrete improvement to a specific passage of the book,
-otherwise an empty string. Omit personal details. No speech grades from text."""
+def context(session, opening, review, text):
+    """The live tutor gets a short opening, changes and a pointer to deeper records."""
+    c, focus, tutor = session.c, session.focus, session.tutor
+    state = c.snapshot()
+    chapter = c.skills[focus]["chapter"]
+    notes = session.memory.status()
+    mastery = state["mastery"]
+    current = dict(focus=focus, date=state["today"], opening=opening, review_goals=review, learner=text)
+    fresh = opening or tutor.thread is None or tutor.compacted or review
+    tutor.compacted = False
+    book_revision = session.editor.status()["revision"]
+    version = (focus, notes["revision"], c.project_instructions, book_revision,
+               len(state["updates"]), state["today"])
+    old = session.sent
+    if fresh or old is None or old[2] != c.project_instructions:
+        current["project_instructions"] = c.project_instructions
+    if fresh or old is None or old[1] != notes["revision"]:
+        current.update(learner_notes=notes["learner"], priorities=notes["plan"],
+                       recent_observations=notes["updates"])
+    if fresh or old is None or old[3] != book_revision:
+        current.update(chapters=c.titles, conventions=c.notation[:3500])
+    if fresh or old != version or session.receipt:
+        keys = [focus, *c.skills[focus]["needs"]]
+        current.update(current_chapter=dict(id=chapter, title=c.titles[chapter]),
+                       mastery={k:mastery[k] for k in ("points","maximum","assessed","goals","total","stage")},
+                       relevant=[dict(c.skills[k], points=state["stats"][k]["level"],
+                           target=state["stats"][k]["target"],
+                           prior=c.prior.get("scores",{}).get(k),
+                           recent=state["stats"][k]["checks"][-2:]) for k in keys],
+                       due=[k for k,v in state["stats"].items() if v["review"]])
+        if mastery["stage"]=="final":
+            current["remaining"] = mastery["remaining"]
+    if fresh or old is None or session.receipt:
+        current.update(title=c.meta["title"], goal=c.meta["goal"], areas=state["areas"],
+                       last_handoff=state["resume"], new_project=not c.events and not c.prior)
+        if not notes["learner"]:
+            current["starting_summary"] = c.prior.get("summary","")
+        if not notes["plan"] and c.prior:
+            current["unfinished"] = c.prior.get("resume","")
+    if session.receipt:
+        current["last_update"] = session.receipt
+    if review:
+        current.update(session.tools.call("inspect_learning", {"criterion":""}))
+        current.update(prior=c.prior, checks_by_goal={
+            k: [{field:e.get(field) for field in ("ref","problem","task","date","evidence","outcome","level","recall","edge","teach")}
+                for e in stat["checks"][-4:]] for k,stat in state["stats"].items() if stat["checks"]})
+    session.sent = version
+    return current
+
+
+TEACH = read(ROOT/"TUTOR.md") + """
+## Folio interface
+For mode plan return reply and a proposed criteria list or [] for discussion. Work back
+from the learner's objective to broad transferable areas and distinct observable criteria.
+Ask a focused clarification only if needed. Use stable lowercase hyphenated IDs, targets
+4 or 5, and real prerequisites. New projects begin with a short diagnostic, one question
+at a time after approval. Do not rediagnose a returning learner.
+
+In study, reply naturally. Set focus to the next criterion ID. Preserve the next step or
+unfinished argument in resume. Optional approach describes the teaching objective only.
+On an explicit book request call request_book_edit for one chapter. Keep insight empty
+unless you see an editorial improvement. The editor alone revises the manuscript.
+
+Use checks=[] for discussion, opening, help requests, supplied solutions, book requests,
+self-reports and skill reviews. For demonstrated work include one check on the actual
+criterion. Record the learner's reasoning and help given. Give the problem a stable short
+lowercase hyphenated ID. Reuse it for all retries and rephrasings. Inspect earlier evidence
+when unsure. Independent means unaided, assisted means with help, missed means a clear
+failure. Use recall only for uncued retrieval, edge for a justified changed assumption,
+teach for a first-principles explanation connecting concepts, review for delayed retesting.
+Set phase to practice unless performing the current final or integration assessment.
+Use goal_updates=[] by default. Make justified changes explicitly and explain them.
+""" + goals.INSTRUCTIONS
 
 
 def fields(course):
-    return dict(reply="string", book_chapter=["", *course.titles], approach="string", focus=list(course.active()), skill=list(course.active()), outcome=OUTCOMES,
-                goal_updates=goals.UPDATES,
-                task="string", evidence="string", resume="string", insight="string", level="integer",
-                recall="boolean", edge="boolean", teach="boolean", review="boolean",
-                phase=["practice", "final", "integration"])
+    check = schema(dict(skill=list(course.active()), problem="string",
+                        outcome=OUTCOMES[:3], task="string", evidence="string", level="integer",
+                        recall="boolean", edge="boolean", teach="boolean", review="boolean",
+                        phase=["practice","final","integration"]))
+    return dict(reply="string", focus=list(course.active()), resume="string", approach="string",
+                insight="string", checks=dict(type="array", items=check),
+                goal_updates=goals.UPDATES)
 
 
 class Session:
@@ -427,18 +472,24 @@ class Session:
         self.chat = []
         self.conversation = []
         self.generation = secrets.token_hex(10)
-        guidance = book_guide().partition("## LaTeX")[0].partition("\n")[2]
-        self.tutor = Codex(TEACH + goals.INSTRUCTIONS + """
-Use latest_by_criterion to compare each last assessed attempt with recent work and the handoff.
-Use current_chapter and chapter_text for the reference book. Consult other chapters as needed.
-Use the following editorial principles when explaining ideas and preparing textbook insights.
-Identify missing definitions, key intermediate algebra and how one might discover the proof.
-You are the tutor. Use the usual conversational reply format. The editor handles LaTeX separately.
-""" + guidance, model, effort, course=course.root)
+        self.tutor = Codex(TEACH,model,effort,course=course.root)
+        self.sent = self.receipt = None
+        self.memory = learning.Memory(course)
+        self.warning = ""
         self.proposal = None
         every = course.meta.get("edit_every", 4) if interval is None else interval
         require(type(every) is int and every >= 0, "Choose a nonnegative editor interval.")
         self.editor = Editor(course, model, effort, every)
+
+        self.tools = learning.CourseTools(self.memory, self.editor.lock)
+        self.tutor.tools = learning.TOOLS
+        self.tutor.handler = self.tools.call
+
+    def archive(self, *args):
+        try:
+            self.memory.store(*args)
+        except (OSError,ValueError):
+            self.warning = "This exchange could not be archived. Check the private conversations folder."
 
     def resume_focus(self):
         if self.c.events:
@@ -447,8 +498,13 @@ You are the tutor. Use the usual conversational reply format. The editor handles
                 return key
         return self.c.snapshot()["pick"]
 
+    def memory_view(self):
+        notes = self.memory.status()
+        return dict(notes, learner_html=render(notes["learner"]) if notes["learner"] else "",
+                    plan_html=render(notes["plan"]) if notes["plan"] else "")
+
     def view(self):
-        return dict(mode="live", state=self.c.snapshot(), version=self.generation, plan=self.proposal,
+        return dict(mode="live", memory=self.memory_view(), warning=self.warning, state=self.c.snapshot(), version=self.generation, plan=self.proposal,
                     project_instructions=self.c.project_instructions,
                     focus=self.focus, messages=self.chat, book=self.editor.status(),
                     model=self.tutor.model, effort=self.tutor.effort,
@@ -481,6 +537,7 @@ You are the tutor. Use the usual conversational reply format. The editor handles
         if text:
             self.chat.append(["You", render(text)])
         self.chat.append(["Tutor", reply])
+        self.archive(text,answer["reply"],"planning")
 
     def approve(self):
         c = self.c
@@ -499,20 +556,15 @@ You are the tutor. Use the usual conversational reply format. The editor handles
 
     def converse(self, text, opening=False, review_goals=False, redirect=False):
         require(opening or 0 < len(text) <= 6000, "Please send 1 to 6,000 characters.")
+        self.tools.start(not (opening or review_goals or redirect))
         with self.editor.lock:
-            context = self.c.brief(self.focus)
-            if review_goals:
-                stats = self.c.snapshot()["stats"]
-                context["checks_by_goal"] = {
-                    k: [{field: e.get(field) for field in ("task", "date", "evidence", "outcome",
-                                                          "level", "recall", "edge", "teach")}
-                        for e in stat["checks"][-4:]] for k, stat in stats.items() if stat["checks"]}
+            payload = context(self, opening, review_goals, text)
         started = time.monotonic()
-        response = self.tutor.ask(dict(context, opening=opening, learner=text, review_goals=review_goals),
-                                  fields(self.c))
+        response = self.tutor.ask(payload, fields(self.c))
+        self.receipt = None
         self.editor.model = self.tutor.model
         require(response["reply"].strip() and response["focus"] in self.c.active(), "Invalid reply.")
-        request_chapter = response.pop("book_chapter", "")
+        request_chapter = self.tools.chapter or response.pop("book_chapter", "")
         approach = response.pop("approach", "")
         details = dict(seconds=round(time.monotonic() - started), activity=self.tutor.activity,
                        approach=render(approach[:500]) if approach.strip() else "")
@@ -523,22 +575,41 @@ You are the tutor. Use the usual conversational reply format. The editor handles
         changes = []
         if not opening:
             learner = render(text)
+            if "checks" in response:
+                checks = response.pop("checks")
+                require(isinstance(checks, list) and len(checks) <= 1, "Assess one problem at a time.")
+                check = checks[0] if checks and not (review_goals or redirect) else {}
+                if check:
+                    require(re.fullmatch(r"[a-z0-9][a-z0-9-]{0,99}", check.get("problem", "")),
+                            "Use a short, stable problem ID.")
+                response.update(dict(dict(skill=self.focus, outcome="discussion", level=0, phase="practice",
+                    task="", evidence="", recall=False, teach=False, edge=False, review=False), **check))
+            ref = learning.new_id()
+            response.update(ref=ref, note=self.tools.note, priority=self.tools.priority)
             with self.editor.lock:
-                event, pdf = self.c.record(response, review_goals=review_goals)
+                deferred = []
+                event, pdf = self.c.record(response, review_goals=review_goals, deferred=deferred)
+                if deferred:
+                    details["deferred"] = " ".join(deferred)
                 if pdf is not None:
                     self.editor.refresh_goal(pdf)
             changes = event["changes"]
+            if changes or details.get("deferred"):
+                self.receipt = dict(saved=changes, deferred=details.get("deferred",""))
             self.focus = event["next_focus"]
             self.chat.append(["You", learner])
+            self.archive(text,response["reply"],"review" if review_goals else "study",event["skill"],ref)
+            self.memory.reflect(self.tutor.model, self.tutor.effort, "tutor" if self.tools.reflect else "interval")
         else:
             self.focus = response["focus"]
+            self.archive("",response["reply"],"opening",self.focus)
         message = ["Tutor", reply, changes if changes or review_goals else None, details]
         self.chat.append(message)
         self.chat = self.chat[-81:]
         if not review_goals:
-            # Keep the original mathematics in memory. Do not persist a raw transcript.
+            # Bound the recent exchange buffer supplied to the book editor.
             self.conversation.append(dict(learner=text, tutor=response["reply"][:9000],
-                                          skill=response["skill"]))
+                                          skill=response.get("skill", self.focus)))
             self.conversation = self.conversation[-12:]
             while len(self.conversation) > 1 and sum(len(x["tutor"]) + len(x["learner"])
                                                      for x in self.conversation) > 40000:
@@ -553,19 +624,49 @@ You are the tutor. Use the usual conversational reply format. The editor handles
         self.editor.schedule(self.focus, manual=True, chapter=chapter, request=text,
                              conversation=self.conversation)
         notice = "Requested a draft for “" + self.c.titles[chapter] + "”. You can keep studying."
+        self.archive(text, notice, "editor", self.focus)
         self.chat.extend([["You", learner], ["Book editor", "<p>" + html.escape(notice) + "</p>"]])
         self.chat = self.chat[-81:]
 
     def run(self, data):
         require(data.get("version") == self.generation, "Study state changed. Refresh the page.")
         action = data["action"]
+        self.warning = ""
+        if action == "history":
+            return dict(matches=self.memory.search(data.get("query",""),80,data.get("ref","")))
+        if action == "transcript":
+            rows = self.memory.rows(data.get("id"))
+            for row in rows:
+                row["learner"] = render(row["learner"]) if row["learner"] else ""
+                row["tutor"] = ("<pre>"+html.escape(row["tutor"])+"</pre>"
+                                if row["kind"] == "source" else render(row["tutor"]))
+            return dict(rows=rows)
+        if action == "forget":
+            require(data.get("confirm") is True,"Confirm transcript deletion.")
+            self.memory.delete(data.get("id"))
+            self.tutor.close()
+            self.chat.clear()
+            self.conversation.clear()
+            self.memory.begin()
+            self.generation = secrets.token_hex(10)
+            return self.view()
+        if action == "notes":
+            require(type(data.get("save")) is bool and type(data.get("auto")) is bool, "Invalid memory preferences.")
+            self.memory.write(data.get("learner"),data.get("plan"),data.get("memory_revision"),
+                              save=data["save"],auto=data["auto"])
+            self.memory.message = "Notes saved. The tutor will see them on the next turn."
+            self.generation = secrets.token_hex(10)
+            return self.view()
+        if action == "reflect":
+            self.memory.reflect(self.tutor.model,self.tutor.effort)
+            return self.view()
         if action == "configure":
             self.tutor.configure(data.get("model"), data.get("effort"), data.get("speed"))
             self.editor.model, self.editor.effort = self.tutor.model, self.tutor.effort
             self.generation = secrets.token_hex(10)
             return self.view()
         if action == "status":
-            return dict(book=self.editor.status())
+            return dict(book=self.editor.status(),memory=self.memory_view())
         if action == "instructions":
             self.c.save_instructions(data.get("text"))
             self.generation = secrets.token_hex(10)
@@ -602,6 +703,8 @@ You are the tutor. Use the usual conversational reply format. The editor handles
         elif action in ("accept", "discard", "undo"):
             self.editor.decide(action, data["revision"])
         elif action == "reset":
+            self.memory.reflect(self.tutor.model,self.tutor.effort,"reset")
+            self.memory.begin()
             self.tutor.close()
             self.chat.clear()
             self.conversation.clear()
@@ -757,6 +860,8 @@ def serve(course, open_browser=False, **options):
                 session.tutor.close()
             if session.editor.worker:
                 session.editor.worker.join()
+            if session.memory.worker:
+                session.memory.worker.join()
 
 
 def demo():

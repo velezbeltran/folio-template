@@ -785,3 +785,34 @@ select {
   .quick { gap: 10px; }
   .model-button { font-size: 12px !important; }
 }
+
+/* Course memory */
+.memory { margin: 18px 0 28px; padding: 18px 20px; border: 1px solid var(--line); border-radius: 18px; font-size: 15px; }
+.memory summary { padding: 9px 0; }
+.memory .quiet, #notes-dialog .quiet { font-size: 13px; color: var(--muted); }
+.memory-tools { padding-top: 8px; }
+.note-body h1, .note-body h2, .note-body h3 { font-size: 16px; margin: 14px 0 6px; }
+.note-body { line-height: 1.65; }
+#notes-dialog, #archive-dialog {
+  padding: clamp(16px, 3vw, 26px); width: min(720px,94vw); color: var(--ink);
+  background: var(--bg); border-radius: 20px; border: 1px solid var(--line);
+  box-shadow: 0 20px 70px #0003; max-height: 90dvh;
+}
+#notes-dialog::backdrop, #archive-dialog::backdrop { background: #0006; }
+#notes-dialog label { display: block; margin-top: 12px; font-size: 14px; font-weight: 500; }
+#notes-dialog textarea, #query {
+  font: inherit; width: 100%; padding: 10px 12px; border-radius: 12px;
+  color: inherit; background: var(--surface); border: 1px solid var(--line);
+}
+#notes-dialog textarea { font-size: 15px; margin-top: 6px; resize: vertical; }
+.archive-bar, #find-chat { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.archive-bar h2 { margin:0; font-size:19px; }
+#find-chat { margin: 12px 0; }
+#query { min-width:0; }
+#archive-list { max-height: 60dvh; overflow:auto; }
+.history-result { width:100%; margin:0; text-align:left; padding:14px 10px; border:0; border-radius:10px; }
+.history-result strong { font-weight:500; }
+.history-result span { color:var(--muted); font-weight:400; margin-top:4px;
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; }
+.archived-turn { padding: 16px 4px; border-top: 1px solid var(--line); overflow-wrap:anywhere; }
+.archived-turn pre { white-space:pre-wrap; font:inherit; }

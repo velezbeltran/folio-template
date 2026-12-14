@@ -63,6 +63,8 @@ class Codex:
         self.models = []
         self.speed = "default"
         self.activity = ()
+        self.tools, self.handler = [], None
+        self.compacted = False
 
     def configure(self, model, effort, speed):
         option = next((v for v in self.models if v["id"] == model), None)
@@ -124,7 +126,23 @@ class Codex:
             if event is None:
                 raise ValueError("Codex stopped. Check that codex app-server --stdio can run and you are signed in.")
             if "id" in event and "method" in event:
-                # Built-in read-only tools run inside Codex. No approval escalation via chat.
+                if event["method"] == "item/tool/call" and self.handler and turn_id:
+                    call = event.get("params") or {}
+                    if call.get("threadId") == self.thread and call.get("turnId") == turn_id:
+                        self.note("Consulting course records")
+                        try:
+                            result = self.handler(call["tool"], call["arguments"])
+                            text, ok = json.dumps(result, ensure_ascii=False), True
+                        except (ValueError, KeyError, TypeError, OSError) as exc:
+                            text, ok = (str(exc) if isinstance(exc, ValueError)
+                                        else "Unable to retrieve that course item."), False
+                        if call.get("supportedResultFormat") == "structuredContent":
+                            reply = dict(success=True, structuredContent=result) if ok else dict(success=False, errorMessage=text)
+                        else:
+                            reply = dict(success=ok, contentItems=[dict(type="inputText", text=text)])
+                        self._send(id=event["id"], result=reply)
+                        continue
+                # Never grant approval requests through the chat.
                 self._send(id=event["id"], error={"code": -32601, "message": "Unavailable in Folio"})
                 continue
             if event.get("id") == self.serial:
@@ -138,6 +156,9 @@ class Codex:
             if not turn_id or data.get("threadId") != self.thread:
                 continue
             # Expose activity labels only. Never forward reasoning, tool arguments or results.
+            if (event.get("method") == "thread/compacted" or
+                (event.get("method") == "item/completed" and data.get("item", {}).get("type") == "contextCompaction")):
+                self.compacted = True
             if event.get("method") == "item/started" and data.get("turnId") == turn_id:
                 label = {"reasoning": "Thinking", "agentMessage": "Writing a response",
                          "commandExecution": "Running a command", "mcpToolCall": "Using a tool",
@@ -167,7 +188,8 @@ class Codex:
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             text=True, encoding="utf-8", bufsize=1)
         threading.Thread(target=self._read, args=(self.proc.stdout, self.events), daemon=True).start()
-        self._request("initialize", {"clientInfo": {"name": "folio", "version": "1.0"}})
+        self._request("initialize", {"clientInfo": {"name": "folio", "version": "1.0"},
+                                     "capabilities": {"experimentalApi": bool(self.tools)}})
         self._send(method="initialized")
         if self.requested == "auto" or self.course is not None:
             rows = []
@@ -183,7 +205,8 @@ class Codex:
                 self.model = select_model(rows, self.effort)
         result = self._request("thread/start", dict(
             cwd=wd, ephemeral=True, approvalPolicy="never", sandbox="read-only",
-            model=self.model, developerInstructions=self.instructions))
+            model=self.model, developerInstructions=self.instructions,
+            **(dict(dynamicTools=self.tools) if self.tools else {})))
         self.thread = result["thread"]["id"]
         self.model = result.get("model") or self.model
 

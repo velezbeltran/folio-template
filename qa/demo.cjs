@@ -9,7 +9,7 @@ const data = JSON.parse(code.match(/const D=(.+);/)[1]);
 function page(source, fetch) {
   const elements = {}, listeners = {};
   const get = (id) => elements[id] ??= {
-    focus(){}, scrollIntoView(){}, showModal(){}, close(){},
+    querySelectorAll(){return [];}, focus(){}, scrollIntoView(){}, showModal(){}, close(){},
     setAttribute(k,v){this[k]=v;}, getAttribute(k){return this[k];}
   };
   const ctx = {
@@ -130,6 +130,41 @@ async function main() {
   assert.match(reader.content(), /high · Fast/);
   reader.act("reader");
   assert.equal(reader.get("reader").hidden, true);
-  console.log("PASS chat, reading pane, draft requests, models, PDF and progress");
+  const notesData = {...readerData, memory:{learner:"Reasoning", learner_html:"<p>Reasoning</p>",
+    plan:"Test again", plan_html:"<p>Test again</p>", revision:"note1", save:true, auto:true}};
+  const notes = page(code.replace(/const D=.+;/, () => "const D=" + JSON.stringify(notesData) + ";"),
+    async (_, {body}) => {
+      const req = JSON.parse(body);
+      let res = notesData;
+      if (req.action === "history") {
+        res = {matches:[{id:"test",at:"2026-01-01",excerpt:"<test>",ref:"1"}]};
+      } else if (req.action === "transcript") {
+        assert.equal(req.id,"test");
+        res = {rows:[{learner:"Question",tutor:"Answer",ref:"1"}]};
+      } else if (req.action === "notes") {
+        assert.equal(req.memory_revision,"note1");
+        assert.equal(req.plan,"Look for a counterexample");
+        notesData.memory.plan_html = "<p>Look for a counterexample</p>";
+      } else if (req.action === "reflect") {
+        notesData.memory.message = "Review complete";
+      } else throw Error("Unexpected action " + req.action);
+      return {ok:true,json:async()=>res};
+    });
+  notes.act("progress");
+  assert.match(notes.content(), /Test again/);
+  notes.act("notes");
+  assert.equal(notes.get("learner-text").value,"Reasoning");
+  notes.get("plan-text").value = "Look for a counterexample";
+  await notes.act("save-notes");
+  assert.match(notes.content(), /Look for a counterexample/);
+  await notes.act("reflect");
+  assert.match(notes.content(), /Review complete/);
+  await notes.act("history");
+  assert.match(notes.get("archive-list").innerHTML,/&lt;test&gt;/);
+  await notes.act("read/0");
+  assert.match(notes.get("archive-list").innerHTML,/Question.*Answer/s);
+  await notes.act("exchange/1");
+  assert.match(notes.get("archive-list").innerHTML,/Question.*Answer/s);
+  console.log("PASS chat, reading pane, draft requests, models, PDF, progress, tutor notes and archives");
 }
 main().catch(e => {console.error(e); process.exitCode = 1;});

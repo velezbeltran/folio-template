@@ -26,41 +26,17 @@ UPDATES = {
 }
 
 INSTRUCTIONS = """
-You decide when to change goals and scores. There is no periodic goal update.
-Return goal_updates=[] by default, always on opening, and whenever the learner only asks
-what their goals are, explores a tangent, or asks you to defer changes.
-Act when the learner asks you to update goals or when you identify a concrete need during
-study (a recurring gap, a new sustained objective, or convincing evidence of a new level).
-For review_goals=true review the whole plan using the evidence provided. Treat the button
-request as discussion. Never invent evidence. If nothing should change, explain why briefly.
-If the intended change is ambiguous, ask one question instead of guessing.
-
-When changing goals say clearly in reply what you're changing and why, in the learner's
-language. Do not claim it has been saved. Folio appends confirmation and the exact changes
-only after persistence. Give a specific one-sentence reason per update. No generic praise.
-All fields are required. Use "", 0 and [] for unused fields.
-- course: label is the revised course objective. Change the overall direction only on request.
-- add: give a new lowercase hyphenated id, an area (broad transferable skill), a label
-  (one observable criterion for mastery of that skill), an existing chapter ID,
-  prerequisite IDs in needs (possibly []), and target 4 or 5. New skills start unassessed.
-  Reuse an area's exact name to add a criterion to it. A new name creates a new skill.
-- revise: same fields as add, retaining the existing ID and the same underlying ability.
-  To rename a broad skill revise all of its criteria together. Keep area unchanged otherwise.
-  Preserve prerequisites, chapter and target unless deliberately changing them.
-  If the ability is different, use a new ID. Never transfer evidence between abilities.
-- archive or restore: supply the ID. Archive only on request. Revisit dependent goals
-  in the same batch if necessary. Keep at least one active goal.
-- score: supply the existing skill ID, the new points (0 to 5) and a reason grounded in
-  evidence. The per-turn level is only an observation. Use score explicitly to change points.
-  Consider a score whenever a new demonstration or failed review warrants one. For an
-  increase require two distinct tasks at that level including unaided recall. A hint caps
-  a task at 3. For 4 require two independent solutions with evidence of intuition,
-  reconstruction and transfer. For 5 also require teaching from first principles, connections
-  and a justified prediction about an edge case. Check the reasoning before awarding points. Lower scores only for demonstrated difficulty or a correction.
-  Diagnostic scores are already included in points. Never add them again or reset them
-  for lack of new attempts. Never award points for the request itself.
-Use existing active IDs for the current turn's skill and focus. No more than one edit and
-one score per skill. Choose a different existing focus if archiving the current one.
+Change scores when demonstrated work warrants it. Use score with existing ID, new points
+0–5 and a specific evidence-based reason. The observed level alone changes no score.
+Consult inspect_learning to check prior work. Never reset a diagnostic for lack of checks.
+Treat a missed review as a reason to reassess. Lower only on evidence or correction.
+A request to review earns no points. With review_goals=true consider the whole plan.
+Only revise the map on request or for a genuine recurring gap or sustained new interest.
+Use add or revise with area, observable label, existing chapter, prerequisite IDs in needs,
+target 4 or 5 and a stable lowercase hyphenated ID. New ability means new ID.
+Use course with label or archive only on explicit request. Restore with the old ID.
+Give one specific reason per change. Use "", 0, [] in unused fields. Leave all updates
+empty on opening. Folio confirms saves. Never claim success ahead of confirmation.
 """
 
 
@@ -74,7 +50,7 @@ def clean(value, name, limit):
     return " ".join(value.split())
 
 
-def plan(course, event, updates, today, validate):
+def plan(course, event, updates, today, validate, deferred=None):
     """Prepare the entire batch against a copy before touching the working course."""
     meta = deepcopy(course.meta)
     skills = {s["id"]: s for s in meta["skills"]}
@@ -141,8 +117,12 @@ def plan(course, event, updates, today, validate):
             check(type(points) is int and 0 <= points <= 5, "Invalid mastery score.")
             stats = progress(key, [*course.events, event], today, initial=course.initial_scores.get(key, 0))
             previous = stats["level"]
-            if points > previous:
-                check(points <= stats["supported"], "The requested score needs more independent evidence.")
+            if points > previous and points > stats["supported"]:
+                message = "The requested score needs more independent evidence."
+                if deferred is None:
+                    raise ValueError(message)
+                deferred.append(f"{old['label']} · Score unchanged. {message}")
+                continue
             if previous == points:
                 continue
             ratings[key] = points

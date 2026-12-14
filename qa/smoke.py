@@ -107,6 +107,7 @@ def check(root, url, handler):
         else:
             assert result["state"]["resume"] == "Test a new case."
         if action == "turn":
+            assert result["memory"]["updates"][0]["note"] == "Reviewed a square."
             assert all("<msup>" in msg[1] for msg in result["messages"][-2:])
             if len(result["messages"]) == 5:
                 assert result["messages"][-1][2][0]["action"] == "revise"
@@ -134,6 +135,15 @@ def check(root, url, handler):
                 request(suffix="/book.pdf/page-0.png", expected=404)
         revision = info["revision"]
         print("PASS", action)
+    # Reflect without changing scores, then check the searchable history.
+    info = request("status")["memory"]
+    deadline = time.monotonic()+15
+    while info["busy"] and time.monotonic()<deadline:
+        time.sleep(.05)
+        info = request("status")["memory"]
+    assert info["plan"] == "Try another example.", info
+    assert request("history")["matches"]
+    print("PASS reflection and searchable transcripts")
     with patch.object(folio, "ROOT", root):
         state = folio.Course("least-squares").snapshot()
         assert len(state["updates"]) == 2 and state["mastery"]["total"] == 5
@@ -149,7 +159,7 @@ def main():
         sys.exit("Run this optional test on macOS, Linux or WSL.")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        for name in ("folio.py", "ui.html", "reader.html", "style.css", "app.js", "TUTOR.md", "BOOK_GUIDE.md", "textbook.py", "codex_session.py", "mastery.py", "goals.py", "editor.py"):
+        for name in ("folio.py", "ui.html", "reader.html", "style.css", "app.js", "TUTOR.md", "BOOK_GUIDE.md", "textbook.py", "codex_session.py", "mastery.py", "goals.py", "editor.py", "learning.py"):
             shutil.copyfile(SRC / name, root / name)
         shutil.copytree(SRC / "print", root / "print")
         shutil.copytree(SRC / "templates/least-squares", root / "templates/least-squares")
