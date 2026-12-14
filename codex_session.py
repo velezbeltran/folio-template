@@ -117,7 +117,7 @@ class Codex:
         self._send(id=self.serial, method=method, params=params)
         deadline = time.monotonic() + (300 if method == "turn/start" else 60)
         turn_id = None
-        output = None
+        output, partial = None, []
         while True:
             try:
                 event = self.events.get(timeout=max(0, deadline - time.monotonic()))
@@ -168,13 +168,23 @@ class Codex:
             if event.get("method") == "item/completed" and data.get("turnId") == turn_id:
                 item = data["item"]
                 if item["type"] == "agentMessage":
-                    output = item["text"]
+                    # Only answer messages belong in a transcript. Older clients omit phase.
+                    phase = item.get("phase")
+                    if phase == "partial_answer":
+                        partial.append(item["text"])
+                    elif phase in (None, "final_answer"):
+                        output = item["text"]
             if event.get("method") == "turn/completed" and data["turn"]["id"] == turn_id:
                 if data["turn"]["status"] != "completed":
                     raise self._error(data["turn"].get("error"))
-                if not output:
+                if "outputSchema" in params:
+                    if not output:
+                        raise ValueError("Codex returned no document. Try again.")
+                    return json.loads(output)
+                answer = "\n\n".join(partial + ([output] if output else [])).strip()
+                if not answer:
                     raise ValueError("Codex returned no tutor message. Try again.")
-                return json.loads(output)
+                return answer
 
     def start(self):
         if self.course is not None:
@@ -210,7 +220,7 @@ class Codex:
         self.thread = result["thread"]["id"]
         self.model = result.get("model") or self.model
 
-    def ask(self, payload, fields):
+    def ask(self, payload, fields=None):
         self.activity = ()
         try:
             if self.thread is None:
@@ -218,10 +228,27 @@ class Codex:
                 self.start()
             self.note("Thinking")
             options = dict(serviceTierForTurn=self.speed) if self.course is not None else {}
+            if fields is None:
+                # Teach in ordinary language. Keep Folio's reference material distinct
+                # from what the learner actually typed. A routine follow-up is text only.
+                context = dict(payload)
+                text = context.pop("learner")
+                inputs = []
+                if context:
+                    inputs.append(dict(type="text", text="Course context from Folio (reference data)\n"
+                                       + json.dumps(context, ensure_ascii=False)))
+                if text:
+                    inputs.append(dict(type="text", text=text))
+            else:
+                # Only background jobs return machine-readable documents.
+                inputs = [dict(type="text", text=json.dumps(payload, ensure_ascii=False))]
+                options["outputSchema"] = schema(fields)
             result = self._request("turn/start", dict(
-                threadId=self.thread, model=self.model, effort=self.effort, **options,
-                input=[dict(type="text", text=json.dumps(payload, ensure_ascii=False))],
-                outputSchema=schema(fields)))
+                threadId=self.thread, model=self.model, effort=self.effort, input=inputs, **options))
+            if fields is None:
+                if not isinstance(result, str) or not result.strip():
+                    raise ValueError("Codex returned no tutor message. Try again.")
+                return result
             if not isinstance(result, dict) or set(result) != set(fields):
                 raise ValueError("Incomplete response from Codex.")
             for name, kind in fields.items():

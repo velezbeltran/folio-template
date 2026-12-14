@@ -34,14 +34,24 @@ for line in sys.stdin:
         if not reflector:
             assert "Arnold" in data["developerInstructions"] and "Williams" in data["developerInstructions"]
         if not editor and not reflector:
-            assert len(data["dynamicTools"]) == 5
+            assert {t["name"] for t in data["dynamicTools"]} == {
+                "inspect_learning", "consult_book", "search_history", "record_evidence",
+                "update_mastery", "update_goal", "update_learner_model", "update_plan",
+                "request_reflection", "request_book_revision"}
             from pathlib import Path
             assert (Path(data["cwd"]) / "course.json").is_file()
             assert "Socratic dialogue" in data["developerInstructions"]
         send(id=message["id"], result={"thread": {"id": thread}, "model": data["model"]})
     elif method == "turn/start":
         assert data["threadId"] == thread and data["effort"] == "high"
-        context = json.loads(data["input"][0]["text"])
+        text = data["input"][0]["text"]
+        calls = []
+        if editor or reflector:
+            assert "outputSchema" in data
+            context = json.loads(text)
+        else:
+            assert "outputSchema" not in data
+            context = json.loads(text.split("\n",1)[1]) if text.startswith("Course context") else {}
         turns += 1
         if reflector:
             assert "observations" in context
@@ -54,42 +64,44 @@ for line in sys.stdin:
             assert "picture" in context["environments"]
             answer = dict(latex=context["chapter"]+"\nAn added observation.\n", summary="Added an observation.")
         else:
-            assert (turns == 1) == context["opening"]
-            if turns == 2:
-                assert context["project_instructions"] == "Study $x^2$."
+            assert (turns == 1) == context.get("opening",False)
+            answer = "Where would you like to begin?" if turns == 1 else "What is $x^2$?"
             if turns == 1:
                 assert "chapter_text" not in context and "areas" in context
-            if turns == 3:
-                assert "project_instructions" not in context and "areas" not in context
-            if turns == 1:
                 assert context["current_chapter"]["id"] in ("projection", "coefficients")
-            answer = dict(approach="Compare the two examples.", reply="Where would you like to begin?" if turns == 1 else "What is $x^2$?",
-                          focus="kernel", checks=[], insight="Consider an example.", resume="Test a new case.", goal_updates=[])
-            assert data["outputSchema"]["properties"]["goal_updates"]["items"]["additionalProperties"] is False
+                calls.append(("inspect_learning",dict(criterion="normal")))
+            if turns == 2:
+                assert context["project_instructions"] == "Study $x^2$."
+                assert data["input"][-1]["text"] == "Study $x^2$."
+                calls.extend([("update_learner_model",dict(note="Reviewed a square.")),
+                              ("update_plan",dict(next_step="Test a new case.",focus="kernel"))])
+            if turns == 3:
+                assert context["focus"] == "kernel" and "project_instructions" not in context
+                calls.append(("update_goal",dict(action="revise",id="kernel", label="Explain coefficient ambiguity",
+                              target=5, reason="Teach the distinction using two different solutions.")))
             if context.get("review_goals"):
                 assert "checks_by_goal" in context
-                answer["goal_updates"] = [dict(action="add", area="", id="contrast", label="Compare two fits",
-                    chapter="projection", needs=["normal"], points=0, target=4,
-                    reason="A direct comparison will test the geometric argument.")]
-            elif turns == 3:
-                answer["goal_updates"] = [dict(action="revise", area="", id="kernel", label="Explain coefficient ambiguity",
-                    chapter="coefficients", needs=["normal"], points=0, target=5,
-                    reason="Teach the distinction using two different solutions.")]
-        assert set(data["outputSchema"]["required"]) == set(answer)
+                calls.append(("update_goal",dict(action="add", id="contrast", label="Compare two fits",
+                              chapter="projection", needs=["normal"], target=4,
+                              reason="A direct comparison will test the geometric argument.")))
+        if editor or reflector:
+            assert set(data["outputSchema"]["required"]) == set(answer)
+            answer = json.dumps(answer)
         turn = str(turns)
         send(id=message["id"], result={"turn": {"id": turn}})
-        if not (editor or reflector) and turns in (1, 2):
-            if turns == 1:
-                tool, args = "inspect_learning", dict(criterion="normal")
-            else:
-                tool, args = "record_learning", dict(note="Reviewed a square.",priority="",reflect=False)
-            send(id=55,method="item/tool/call",params=dict(threadId=thread,turnId=turn,callId="a",tool=tool,arguments=args))
+        for i, (tool, args) in enumerate(calls):
+            options = dict(supportedResultFormat="structuredContent") if i else {}
+            send(id=55+i,method="item/tool/call",params=dict(threadId=thread,turnId=turn,
+                 callId=str(i),tool=tool,arguments=args,**options))
             result = json.loads(next(sys.stdin))
-            assert result["id"]==55 and result["result"]["success"]
+            assert result["id"] == 55+i and result["result"]["success"]
+            assert ("structuredContent" if i else "contentItems") in result["result"]
+        send(method="item/completed", params=dict(threadId=thread, turnId=turn,
+             item=dict(type="agentMessage",phase="commentary",text="never display this string")))
         send(method="item/started", params=dict(threadId=thread, turnId=turn,
              item=dict(type="commandExecution", command="never display this string")))
         send(method="item/started", params=dict(threadId=thread, turnId=turn,
              item=dict(type="agentMessage")))
         send(method="item/completed", params=dict(threadId=thread, turnId=turn,
-             item=dict(type="agentMessage", text=json.dumps(answer))))
+             item=dict(type="agentMessage", phase="final_answer", text=answer)))
         send(method="turn/completed", params=dict(threadId=thread, turn=dict(id=turn, status="completed")))

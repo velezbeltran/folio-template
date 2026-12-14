@@ -25,6 +25,21 @@ def change(action, key="normal", **kwargs):
                    needs=[], reason="The comparison clarifies the main idea."), **kwargs}
 
 
+def turn(session, text="Would you like an example?", *actions):
+    """Exercise real course tool handlers before a mock free-text final message."""
+    def respond(payload):
+        for name, args in actions:
+            session.tutor.handler(name, args)
+        return text
+    return respond
+
+
+def evidence(task="Find the projection", **overrides):
+    return ("record_evidence", {**dict(criterion="normal", problem="project", task=task,
+                                     evidence="Justified by orthogonality.", level=4,
+                                     outcome="independent"), **overrides})
+
+
 def event(task, day=0, **kwargs):
     return dict(reply(task, **kwargs), date=(DAY + dt.timedelta(days=day)).isoformat())
 
@@ -105,10 +120,10 @@ class CourseTests(unittest.TestCase):
             return s.run(dict(action=action, version=s.generation, **options))
         a = dict(id="rhythm", area="Sight reading", label="Clap a new rhythm", target=4, needs=[])
         b = dict(id="melody", area="Sight reading", label="Play an unfamiliar tune", target=5, needs=["rhythm"])
-        with patch.object(s.tutor, "ask", side_effect=[
-                dict(reply="Does this cover your aim?", criteria=[a]),
-                dict(reply="What about this?", criteria=[a, b]),
-                reply(outcome="discussion", focus="rhythm", skill="rhythm")]) as ask:
+        responses = iter([turn(s, "Does this cover your aim?", ("propose_curriculum", dict(criteria=[a]))),
+                          turn(s, "What about this?", ("propose_curriculum", dict(criteria=[a,b]))),
+                          turn(s, "Let's start with a rhythm.")])
+        with patch.object(s.tutor, "ask", side_effect=lambda payload:next(responses)(payload)) as ask:
             self.assertEqual(len(run("start")["plan"]), 1)
             self.assertEqual(len(run("turn", text="Include melody.")["plan"]), 2)
             self.assertTrue(f.Course("music").meta["planning"])
@@ -128,7 +143,7 @@ class CourseTests(unittest.TestCase):
         s = f.Session(f.Course("science"))
         item = dict(id="model", area="Modelling", label="Select a model", target=4, needs=["model"])
         original = s.c.config.read_bytes()
-        with patch.object(s.tutor, "ask", return_value=dict(reply="Here", criteria=[item])):
+        with patch.object(s.tutor, "ask", side_effect=turn(s, "Here", ("propose_curriculum", dict(criteria=[item])))):
             with self.assertRaisesRegex(ValueError, "Cyclic"):
                 s.run(dict(action="start", version=s.generation))
         self.assertEqual(original, s.c.config.read_bytes())
@@ -162,7 +177,7 @@ class CourseTests(unittest.TestCase):
         def run(action, **options):
             return s.run(dict(action=action, version=s.generation, **options))
         note = "Start from geometry.\nUse $x^2$ rather than </script>."
-        with patch.object(s.tutor, "ask", return_value=reply(outcome="discussion")) as ask:
+        with patch.object(s.tutor, "ask", return_value="Tell me more.") as ask:
             run("start")
             run("instructions", text=note)
             self.assertEqual(len(s.chat), 1)
@@ -186,7 +201,7 @@ class CourseTests(unittest.TestCase):
         f.new_course("biology")
         s = f.Session(f.Course("biology"))
         s.run(dict(action="instructions", text="Use drawings.", version=s.generation))
-        with patch.object(s.tutor, "ask", return_value=dict(reply="Which topic?", criteria=[])) as ask:
+        with patch.object(s.tutor, "ask", return_value="Which topic?") as ask:
             s.run(dict(action="start", version=s.generation))
         self.assertEqual(ask.call_args.args[0]["project_instructions"], "Use drawings.")
         self.assertFalse(s.c.events)
@@ -235,9 +250,10 @@ class CourseTests(unittest.TestCase):
         s = f.Session(self.c, interval=0)
         def run(action, **options):
             return s.run(dict(action=action, version=s.generation, **options))
-        with patch.object(s.tutor, "ask", side_effect=[
-                reply(outcome="discussion"), reply(focus="kernel", recall=True),
-                reply(outcome="discussion", focus="fitted"), reply(outcome="discussion")]) as ask:
+        responses = iter([turn(s), turn(s, "Let's compare coefficients.", evidence(signals=["recall"]),
+                           ("update_plan",dict(focus="kernel", next_step="Compare coefficients."))),
+                          turn(s, "Discuss the fitted vector."), turn(s)])
+        with patch.object(s.tutor, "ask", side_effect=lambda payload:next(responses)(payload)) as ask:
             run("start")
             run("start")
             self.assertEqual((len(self.c.events), ask.call_count), (0, 1))
@@ -251,7 +267,7 @@ class CourseTests(unittest.TestCase):
             self.assertEqual(len(s.chat), 1)
             self.assertEqual(len(f.Course("calc").events), 2)
             self.assertNotIn("reply", self.c.events[0])
-            self.assertEqual(ask.call_args.args[0]["last_handoff"], self.c.events[-1]["resume"])
+            self.assertEqual(ask.call_args.args[0]["last_handoff"], self.c.events[0]["resume"])
         with self.assertRaises(ValueError):
             s.run(dict(action="turn", version="stale"))
 
@@ -375,9 +391,9 @@ class CourseTests(unittest.TestCase):
         self.c.record(reply("Fit one", recall=True))
         self.c.record(reply("Fit two"))
         self.assertEqual(self.c.snapshot()["stats"]["normal"]["level"], 0)
-        decision = change("score", "normal", points=4)
+        decision = ("update_mastery", dict(criterion="normal", points=4, reason="Two independent proofs."))
         s = f.Session(self.c, interval=0)
-        with patch.object(s.tutor, "ask", return_value=reply(goal_updates=[decision])) as ask:
+        with patch.object(s.tutor, "ask", side_effect=turn(s, "Two independent proofs.",decision)) as ask:
             data = s.run(dict(action="goals", version=s.generation))
         self.assertTrue(ask.call_args.args[0]["review_goals"])
         self.assertEqual(len(ask.call_args.args[0]["checks_by_goal"]["normal"]), 2)
@@ -392,13 +408,17 @@ class CourseTests(unittest.TestCase):
 
     def test_discussion_and_opening_never_award_points(self):
         s = f.Session(self.c, interval=0)
-        with patch.object(s.tutor, "ask", return_value=reply(goal_updates=[change("score", points=5)])):
+        def opening(payload):
+            with self.assertRaises(ValueError):
+                s.tools.call("update_mastery",dict(criterion="normal",points=5,reason="Unsupported"))
+            return "Let's explore."
+        with patch.object(s.tutor, "ask", side_effect=opening):
             s.run(dict(action="start", version=s.generation))
         self.assertEqual(len(self.c.events), 0)
         with self.assertRaisesRegex(ValueError, "evidence"):
             self.c.record(reply(outcome="discussion", goal_updates=[change("score", points=5)]))
         self.assertEqual(self.c.snapshot()["mastery"]["points"], 0)
-        with patch.object(s.tutor, "ask", return_value=reply(outcome="discussion", goal_updates=[])):
+        with patch.object(s.tutor, "ask", return_value="The plan looks good."):
             result = s.run(dict(action="goals", version=s.generation))
         self.assertEqual(result["messages"][-1][2], [])
         self.assertEqual(result["state"]["updates"], [])
@@ -406,7 +426,8 @@ class CourseTests(unittest.TestCase):
     def test_tutor_can_adapt_plan_and_keep_evidence(self):
         s = f.Session(self.c, interval=0)
         add = change("add", "contrast", label="Compare two solutions", chapter="projection", target=4)
-        with patch.object(s.tutor, "ask", return_value=reply(goal_updates=[add])) as ask:
+        update = ("update_goal", {k:v for k,v in add.items() if k != "points"})
+        with patch.object(s.tutor, "ask", side_effect=turn(s, "Compare solutions.",update)) as ask:
             data = s.run(dict(action="turn", text="I'm confusing two ideas.", version=s.generation))
         self.assertFalse(ask.call_args.args[0]["review_goals"])
         self.assertEqual(data["state"]["mastery"]["total"], 5)
@@ -440,7 +461,8 @@ class CourseTests(unittest.TestCase):
     def test_main_goal_updates_pdf(self):
         s = f.Session(self.c, interval=0)
         goal = change("course", "", label="Distinguish unique fits from unique coefficients.")
-        with patch.object(s.tutor, "ask", return_value=reply(outcome="discussion", goal_updates=[goal])), \
+        update = ("update_goal",dict(action="course",label=goal["label"],reason=goal["reason"]))
+        with patch.object(s.tutor, "ask", side_effect=turn(s, "New objective.",update)), \
                 patch("textbook.compile_pdf", return_value=b"%PDFnew"):
             result = s.run(dict(action="turn", text="Change my objective.", version=s.generation))
         self.assertEqual(result["state"]["meta"]["goal"], goal["label"])
@@ -451,8 +473,10 @@ class CourseTests(unittest.TestCase):
 
     def test_editor_reads_recent_exchange_without_persisting_chat(self):
         s = f.Session(self.c, interval=2)
-        with patch.object(s.tutor, "ask", side_effect=[
-            reply(reply="Compare the two directions."), reply(reply="How would you choose the scale?")]), \
+        responses = iter([turn(s, "Compare the two directions.", ("request_book_revision",
+                          dict(chapter="projection",mode="suggest",suggestion="Clarify direction."))),
+                          turn(s, "How would you choose the scale?")])
+        with patch.object(s.tutor, "ask", side_effect=lambda payload: next(responses)(payload)), \
                 patch("editor.draft", return_value=dict(latex="", summary="Already clear.")) as edit:
             for question in ("What is a direction?", "Why compare the scales?"):
                 s.run(dict(action="turn", text=question, version=s.generation))
@@ -471,7 +495,9 @@ class CourseTests(unittest.TestCase):
         old = self.c.sources["coefficients"]
         proposed = dict(latex=old + "\nAn example.\n", summary="Added a transition.")
         for action in ("edit", "turn"):
-            with patch.object(session.tutor, "ask", return_value=reply(book_chapter="coefficients")), \
+            request = ("request_book_revision", dict(chapter="coefficients", mode="draft",
+                                                      suggestion="Clarify this transition."))
+            with patch.object(session.tutor, "ask", side_effect=turn(session, "Let's revise it.",request)), \
                     patch("editor.draft", return_value=proposed) as draft, \
                     patch("textbook.compile_pdf", return_value=b"%PDF"):
                 session.run(dict(action=action, text="Improve the transition.", chapter="coefficients",

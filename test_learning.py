@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 import folio
-from test_folio import reply, change
+from test_folio import reply, change, turn, evidence
 
 
 class Learning(unittest.TestCase):
@@ -35,8 +35,9 @@ class Learning(unittest.TestCase):
 
     def test_paraphrase_and_early_score_preserve_work(self):
         for title in ("Fit through origin", "Fit with no intercept"):
-            with patch.object(self.s.tutor,"ask",return_value=reply(title,problem="line",
-                              recall=True,goal_updates=[change("score",points=4)])):
+            action = ("update_mastery", dict(criterion="normal", points=4, reason="Try again."))
+            respond = turn(self.s, "Review.", evidence(title, problem="line", signals=["recall"]), action)
+            with patch.object(self.s.tutor,"ask",side_effect=respond):
                 data = self.do("turn",text="Here is my proof.")
             self.assertIn("deferred",data["messages"][-1][-1])
         stat = folio.Course("case").snapshot()["stats"]["normal"]
@@ -99,13 +100,11 @@ class Learning(unittest.TestCase):
         self.assertEqual(self.m.status()["learner"],"Correction")
         self.assertFalse(self.c.events)
 
-    def test_staged_tools_and_schema(self):
-        def respond(*args):
-            self.s.tools.call("record_learning",dict(note="Used the projection.",priority="Next case",reflect=False))
-            return dict(reply="Fine",resume="Try another.",approach="",focus="normal",insight="",
-                        goal_updates=[],checks=[dict(problem="test",skill="normal",task="Fit",
-                        evidence="Orthogonality",outcome="independent",level=4,recall=True,
-                        teach=False,edge=False,review=False,phase="practice")])
+    def test_staged_tools_and_plain_answer(self):
+        respond = turn(self.s, "Fine.",
+                       ("update_learner_model",dict(note="Used the projection.")),
+                       ("update_plan",dict(next_step="Next case")),
+                       evidence("Fit",problem="test",signals=["recall"]))
         with patch.object(self.s.tutor,"ask",side_effect=respond):
             self.do("turn",text="By orthogonality.")
         self.assertEqual(self.m.status()["updates"][0]["priority"],"Next case")
@@ -115,11 +114,11 @@ class Learning(unittest.TestCase):
         self.assertEqual(self.do("history",ref="missing")["matches"],[])
         self.assertIn("source", self.s.tools.call("consult_book",dict(chapter="projection")))
         self.assertEqual(self.s.tools.call("inspect_learning",dict(criterion="normal"))["latest"][0]["problem"],"test")
-        self.s.tools.start(False)
-        self.assertRaises(ValueError,self.s.tools.call,"request_book_edit",dict(chapter="projection"))
+        self.s.tools.start("opening","normal")
+        self.assertRaises(ValueError,self.s.tools.call,"request_book_edit",dict(chapter="projection",mode="draft",suggestion="Add clarity."))
 
     def test_reflection_retrieves_exchange_without_credit(self):
-        with patch.object(self.s.tutor,"ask",return_value=reply(outcome="discussion")):
+        with patch.object(self.s.tutor,"ask",return_value="Consider a projection."):
             self.do("turn",text="Explain this.")
         previous = self.c.log.read_bytes()
         with patch("learning.consolidate",return_value=dict(learner="Discussed.",plan="Test later.")) as review:

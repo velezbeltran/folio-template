@@ -182,8 +182,9 @@ function activityLine(detail) {
   if (!detail) return "";
   const label = detail.seconds ? "Worked for " + detail.seconds + "s" : "Worked for less than a second";
   const events = [...new Set(detail.activity || [])].filter(s=>s !== "Thinking").join(" · ");
-  if (!events && !detail.approach) return `<div class="activity">${esc(label)}</div>`;
-  return `<details class="activity"><summary>${esc(label)}</summary>${events ? `<div>${esc(events)}</div>` : ""}${detail.approach || ""}</details>`;
+  const saved = detail.memory ? btn("progress", "View tutor notes", "link") : "";
+  if (!events && !saved) return `<div class="activity">${esc(label)}</div>`;
+  return `<details class="activity"><summary>${esc(label)}${saved ? " · Notes updated" : ""}</summary>${events ? `<div>${esc(events)}</div>` : ""}${saved}</details>`;
 }
 
 function watchTurn() {
@@ -237,7 +238,7 @@ function study() {
   const transcript = messages
     .map(
       ([role, text, changes, detail]) =>
-        `<article aria-label="${esc(role)}" class="message ${role === "You" ? "user" : ""}">${activityLine(detail)}${role === "Book editor" ? tiny(role) : ""}${text}${goalChanges(changes)}${detail?.deferred ? tiny(esc(detail.deferred)) : ""}</article>`,
+        `<article aria-label="${esc(role)}" class="message ${role === "You" ? "user" : ""}">${activityLine(detail)}${role === "Book editor" ? tiny(role) : ""}${text}${goalChanges(changes)}${detail?.deferred ? tiny(detail.deferred) : ""}</article>`,
     )
     .join("");
   let composer;
@@ -338,10 +339,14 @@ function evidenceLink(ref) {
 function memoryPanel() {
   const m = D.memory;
   if (demo || !m) return "";
-  const observations = (m.updates || []).map(v=>`<p>${esc([v.note,v.priority].filter(Boolean).join(" "))} ${evidenceLink(v.ref)}</p>`).join("");
+  const updates = m.updates || [];
+  const next = [...updates].reverse().find(v=>v.priority);
+  const observations = updates.filter(v=>v.note).map(v=>`<div class="note-body">${v.note_html || esc(v.note)}${evidenceLink(v.ref)}</div>`).join("");
   return `<section class="memory">
     <div class="archive-bar"><h2>Tutor notes</h2>${btn("notes","Edit notes","link")}</div>
-    ${m.plan ? `<div class="note-body">${m.plan_html}</div>` : '<p class="quiet">Use reflection to identify patterns across sessions and suggest next steps.</p>'}
+    ${next ? `<div class="note-body"><strong>Next step</strong>${next.priority_html || esc(next.priority)}${evidenceLink(next.ref)}</div>` : ""}
+    ${m.plan && next ? `<details><summary>Earlier plan</summary><div class="note-body">${m.plan_html}</div></details>`
+      : m.plan ? `<div class="note-body">${m.plan_html}</div>` : next ? "" : '<p class="quiet">Use reflection to identify patterns across sessions and suggest next steps.</p>'}
     ${m.learner ? `<details><summary>Understanding and teaching strategies</summary><div class="note-body">${m.learner_html}</div></details>` : ""}
     ${observations ? `<details open><summary>Recent observations</summary>${observations}</details>` : ""}
     <div class="memory-tools">${m.busy ? "Reflecting…" : btn("reflect","Reflect on progress")}${btn("history","Conversations")}</div>

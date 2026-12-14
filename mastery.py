@@ -7,6 +7,13 @@ INTERVALS = (1, 7, 30, 90)
 OUTCOMES = ["independent", "assisted", "missed", "discussion"]
 
 
+def assessments(event):
+    """Project one logged exchange onto the criteria it actually tested."""
+    yield event
+    for other in event.get("additional_checks", ()):
+        yield {**event, **other}
+
+
 def progress(skill, events, today, target=4, initial=0):
     checks, dates, demonstrations = [], [], {}
     # A diagnostic sets the starting level. It does not invent attempts or recall.
@@ -20,6 +27,8 @@ def progress(skill, events, today, target=4, initial=0):
         # ratings map, including an empty map for turns that only log evidence.
         legacy = "ratings" not in event
         decision = event.get("ratings", {}).get(skill)
+        if event["skill"] != skill and event.get("additional_checks"):
+            event = next((e for e in assessments(event) if e["skill"] == skill), event)
         if event["skill"] != skill or event["outcome"] == "discussion":
             if decision is not None:
                 level = decision
@@ -103,19 +112,19 @@ def overview(skills, events, today, target, initial=None):
                 passed.clear()
                 integrated = False
                 continue
-            if e["skill"] not in skills:
-                continue
-            phase = e.get("phase")
-            if e["outcome"] == "discussion":
-                continue
-            if e["outcome"] == "missed" or (phase in ("final", "integration")
-                                           and e["outcome"] != "independent"):
+            work = [a for a in assessments(e) if a["skill"] in skills and a["outcome"] != "discussion"]
+            if any(a["outcome"] == "missed" or (a.get("phase") in ("final", "integration")
+                                              and a["outcome"] != "independent") for a in work):
                 passed.clear()
                 integrated = False
-            elif phase == "final" and e.get("level", 0) >= 4:
-                passed.add(e["skill"])
-            elif phase == "integration" and len(passed) == len(skills) and e.get("level", 0) >= 4:
-                integrated = True
+                continue
+            for item in work:
+                if item.get("level", 0) < 4:
+                    continue
+                if item.get("phase") == "final":
+                    passed.add(item["skill"])
+                elif item.get("phase") == "integration" and len(passed) == len(skills):
+                    integrated = True
     remaining = [k for k in skills if k not in passed]
     stage = ("practice" if len(met) < len(skills) else "final" if remaining else
              "integration" if not integrated else "complete")

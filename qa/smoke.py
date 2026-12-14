@@ -103,6 +103,7 @@ def check(root, url, handler):
             assert result["speed"] == "default" and result["models"]
             assert request("activity")["activity"][-2:] == ["Running a command", "Writing a response"]
             assert "never display this string" not in json.dumps(result)
+            assert "Where would you like to begin?" in result["messages"][-1][1]
             assert not (chapter.parents[1] / "history.jsonl").read_bytes()
         else:
             assert result["state"]["resume"] == "Test a new case."
@@ -159,7 +160,7 @@ def main():
         sys.exit("Run this optional test on macOS, Linux or WSL.")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        for name in ("folio.py", "ui.html", "reader.html", "style.css", "app.js", "TUTOR.md", "BOOK_GUIDE.md", "textbook.py", "codex_session.py", "mastery.py", "goals.py", "editor.py", "learning.py"):
+        for name in ("folio.py", "ui.html", "reader.html", "style.css", "app.js", "TUTOR.md", "BOOK_GUIDE.md", "textbook.py", "codex_session.py", "mastery.py", "goals.py", "editor.py", "learning.py", "tutor_tools.py"):
             shutil.copyfile(SRC / name, root / name)
         shutil.copytree(SRC / "print", root / "print")
         shutil.copytree(SRC / "templates/least-squares", root / "templates/least-squares")

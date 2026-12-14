@@ -5,39 +5,8 @@ import re
 from mastery import progress
 from textbook import ID
 
-UPDATES = {
-    "type": "array",
-    "items": {
-        "type": "object",
-        "properties": {
-            "action": {"type": "string", "enum": ["course", "add", "revise", "archive", "restore", "score"]},
-            "id": {"type": "string"},
-            "area": {"type": "string"},
-            "label": {"type": "string"},
-            "chapter": {"type": "string"},
-            "needs": {"type": "array", "items": {"type": "string"}},
-            "target": {"type": "integer"},
-            "points": {"type": "integer"},
-            "reason": {"type": "string"},
-        },
-        "required": ["action", "id", "area", "label", "chapter", "needs", "target", "points", "reason"],
-        "additionalProperties": False,
-    },
-}
-
-INSTRUCTIONS = """
-Change scores when demonstrated work warrants it. Use score with existing ID, new points
-0–5 and a specific evidence-based reason. The observed level alone changes no score.
-Consult inspect_learning to check prior work. Never reset a diagnostic for lack of checks.
-Treat a missed review as a reason to reassess. Lower only on evidence or correction.
-A request to review earns no points. With review_goals=true consider the whole plan.
-Only revise the map on request or for a genuine recurring gap or sustained new interest.
-Use add or revise with area, observable label, existing chapter, prerequisite IDs in needs,
-target 4 or 5 and a stable lowercase hyphenated ID. New ability means new ID.
-Use course with label or archive only on explicit request. Restore with the old ID.
-Give one specific reason per change. Use "", 0, [] in unused fields. Leave all updates
-empty on opening. Folio confirms saves. Never claim success ahead of confirmation.
-"""
+ACTIONS = ("course", "add", "revise", "archive", "restore", "score")
+FIELDS = {"action", "id", "area", "label", "chapter", "needs", "target", "points", "reason"}
 
 
 def check(condition, message):
@@ -57,10 +26,10 @@ def plan(course, event, updates, today, validate, deferred=None):
     changes, ratings, touched = [], {}, set()
     default = meta.get("target", 4)
     for item in updates:
-        check(isinstance(item, dict) and set(item) == set(UPDATES["items"]["required"]),
+        check(isinstance(item, dict) and set(item) == FIELDS,
               "Incomplete goal update.")
         action, key = item["action"], item["id"]
-        check(action in UPDATES["items"]["properties"]["action"]["enum"], "Unknown goal action.")
+        check(action in ACTIONS, "Unknown goal action.")
         reason = clean(item["reason"], "goal change reason", 500)
         if action == "course":
             key = ""

@@ -20,9 +20,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer as HTTPServe
 import goals
 import learning
 import textbook as book
-from codex_session import Codex, MODEL, EFFORT, schema
+from codex_session import Codex, MODEL, EFFORT
+import tutor_tools
 from editor import Editor
-from mastery import OUTCOMES, overview
+from mastery import OUTCOMES, overview, assessments
 
 ROOT = Path(__file__).resolve().parent
 ANCHOR = book.ID
@@ -247,7 +248,7 @@ class Course:
                 continue
             try:
                 event = json.loads(line)
-                require(event["skill"] in self.skills and event["outcome"] in OUTCOMES,
+                require(all(a["skill"] in self.skills and a["outcome"] in OUTCOMES for a in assessments(event)),
                         "Unknown skill or result.")
                 dt.date.fromisoformat(event["date"])
                 require(all(isinstance(event[k], str) for k in ("resume", "task", "evidence", "insight")),
@@ -273,12 +274,13 @@ class Course:
         updates = [dict(date=e["date"], changes=e["changes"]) for e in self.events if e.get("changes")]
         return dict(meta=self.meta, today=today.isoformat(), prior=self.prior, updates=updates[-20:],
                     chapters=[dict(id=k, title=v) for k, v in self.titles.items()],
-                    resume=self.events[-1]["resume"] if self.events else self.prior.get("resume", ""), **report)
+                    resume=next((e["resume"] for e in reversed(self.events) if e["resume"]),
+                                self.prior.get("resume", "")), **report)
 
     def brief(self, skill):
         state = self.snapshot()
         related = [skill] + self.skills[skill]["needs"]
-        recent = [e for e in self.events if e["skill"] in related]
+        recent = [e for row in self.events for e in assessments(row) if e["skill"] in related]
         checks = [e for e in recent if e["outcome"] != "discussion"]
         # Include reasoning across the map even when today's chapter is on another branch.
         latest = {}
@@ -305,36 +307,57 @@ class Course:
                     chapter_text=self.sources[chapter][:12500],
                     date=state["today"])
 
-    def record(self, answer, *, review_goals=False, deferred=None):
+    def prepare(self, answer, *, review_goals=False, deferred=None):
+        """Validate a turn against current evidence without writing anything."""
         require(not self.template and not self.log.is_symlink(), "Use a personal course and regular log.")
-        key = answer["skill"]
-        require(key in self.active() and answer["outcome"] in OUTCOMES, "Invalid assessment.")
-        require(answer["resume"].strip() and 0 <= answer["level"] <= 5, "Incomplete assessment.")
-        if answer.get("outcome") != "independent":
-            answer.update(recall=False, teach=False, edge=False)
-        if review_goals or self.skills[key].get("modality") in ("speech", "listening"):
-            answer["outcome"] = "discussion"
-        if answer["outcome"] == "discussion":
-            answer.update(level=0, task="", evidence="", recall=False, edge=False, teach=False, review=False,
-                          phase="practice")
-        else:
-            require(answer["task"].strip() and answer["evidence"].strip(), "Missing evidence.")
         state = self.snapshot()["mastery"]
-        if (answer["phase"] != state["stage"] or
-                (answer["phase"] == "final" and key not in state["remaining"])):
-            answer["phase"] = "practice"
-        e = {k: v[:650] if isinstance(v, str) else v for k, v in answer.items()
-             if k not in ("reply", "focus", "goal_updates")}
+        seen = set()
+
+        def checked(item):
+            key = item["skill"]
+            require(key in self.active() and key not in seen and item["outcome"] in OUTCOMES,
+                    "Use a distinct active criterion for each assessment.")
+            seen.add(key)
+            require(type(item["level"]) is int and 0 <= item["level"] <= 5, "Invalid assessment level.")
+            a = {k: v[:650] if isinstance(v, str) else v for k, v in item.items()
+                 if k in ("skill","outcome","task","evidence","level","recall","teach","edge",
+                          "review","phase","problem")}
+            if a["outcome"] != "independent":
+                a.update(recall=False, teach=False, edge=False)
+            if review_goals or self.skills[key].get("modality") in ("speech", "listening"):
+                a["outcome"] = "discussion"
+            if a["outcome"] == "discussion":
+                a.update(level=0, task="", evidence="", recall=False, edge=False, teach=False,
+                         review=False, phase="practice")
+            else:
+                require(a["task"].strip() and a["evidence"].strip(), "Missing evidence.")
+            if (a["phase"] != state["stage"] or
+                    (a["phase"] == "final" and key not in state["remaining"])):
+                a["phase"] = "practice"
+            return a
+
+        # Keep one event per exchange so secondary evidence cannot advance timers.
+        e = checked(answer)
+        if answer.get("additional_checks"):
+            e["additional_checks"] = [checked(a) for a in answer["additional_checks"]]
+        for name in ("ref", "transcript", "note", "priority", "resume", "insight", "book_topic"):
+            if name in answer:
+                e[name] = answer[name][:650]
         today = dt.date.today()
         e.update(date=today.isoformat(), ratings={}, changes=[], review_goals=review_goals)
         proposed = answer.get("goal_updates", [])
         meta = self.meta
         if proposed:
-            self.check_disk(self.sources)
             meta, e["ratings"], e["changes"] = goals.plan(self, e, proposed, today, validate, deferred)
         skills = validate(meta, self.titles)
         active = [k for k, s in skills.items() if not s.get("archived")]
         e["next_focus"] = answer["focus"] if answer["focus"] in active else active[0]
+        return e, meta, skills
+
+    def record(self, answer, *, review_goals=False, deferred=None):
+        if answer.get("goal_updates"):
+            self.check_disk(self.sources)
+        e, meta, skills = self.prepare(answer, review_goals=review_goals, deferred=deferred)
         new_pdf = None
         if meta["goal"] != self.meta["goal"]:
             new_pdf = book.compile_pdf(self.root.name, meta, self.notation, self.sources)
@@ -387,13 +410,16 @@ def context(session, opening, review, text):
     chapter = c.skills[focus]["chapter"]
     notes = session.memory.status()
     mastery = state["mastery"]
-    current = dict(focus=focus, date=state["today"], opening=opening, review_goals=review, learner=text)
+    current = dict(learner=text)
     fresh = opening or tutor.thread is None or tutor.compacted or review
     tutor.compacted = False
-    book_revision = session.editor.status()["revision"]
+    book_status = session.editor.status()
+    book_revision = (book_status["revision"], book_status["message"])
     version = (focus, notes["revision"], c.project_instructions, book_revision,
                len(state["updates"]), state["today"])
     old = session.sent
+    if fresh or old != version or session.receipt:
+        current.update(focus=focus, date=state["today"], opening=opening, review_goals=review)
     if fresh or old is None or old[2] != c.project_instructions:
         current["project_instructions"] = c.project_instructions
     if fresh or old is None or old[1] != notes["revision"]:
@@ -401,6 +427,8 @@ def context(session, opening, review, text):
                        recent_observations=notes["updates"])
     if fresh or old is None or old[3] != book_revision:
         current.update(chapters=c.titles, conventions=c.notation[:3500])
+        if book_status["message"] and not book_status["busy"]:
+            current["book_update"] = book_status["message"][:400]
     if fresh or old != version or session.receipt:
         keys = [focus, *c.skills[focus]["needs"]]
         current.update(current_chapter=dict(id=chapter, title=c.titles[chapter]),
@@ -415,10 +443,21 @@ def context(session, opening, review, text):
     if fresh or old is None or session.receipt:
         current.update(title=c.meta["title"], goal=c.meta["goal"], areas=state["areas"],
                        last_handoff=state["resume"], new_project=not c.events and not c.prior)
+        if notes["plan_edit"]:
+            current["last_handoff"] = next((e["resume"] for e in reversed(c.events[notes["plan_edit"]:])
+                                             if e["resume"]), "")
         if not notes["learner"]:
             current["starting_summary"] = c.prior.get("summary","")
-        if not notes["plan"] and c.prior:
+        if not notes["plan"] and c.prior and not notes["plan_edit"]:
             current["unfinished"] = c.prior.get("resume","")
+    if fresh and not review and notes["save"]:
+        # An unstructured reply need not supply a handoff. Retain the last actual
+        # exchange in that case, without duplicating the transcript in the study log.
+        last = next((e for e in reversed(c.events) if not e.get("review_goals")), None)
+        if last and last.get("transcript") and not last.get("resume"):
+            excerpt = session.memory.exchange_tail(last)
+            if excerpt:
+                current["latest_exchange"] = excerpt
     if session.receipt:
         current["last_update"] = session.receipt
     if review:
@@ -431,38 +470,21 @@ def context(session, opening, review, text):
 
 
 TEACH = read(ROOT/"TUTOR.md") + """
-## Folio interface
-For mode plan return reply and a proposed criteria list or [] for discussion. Work back
-from the learner's objective to broad transferable areas and distinct observable criteria.
-Ask a focused clarification only if needed. Use stable lowercase hyphenated IDs, targets
-4 or 5, and real prerequisites. New projects begin with a short diagnostic, one question
-at a time after approval. Do not rediagnose a returning learner.
+## Folio
 
-In study, reply naturally. Set focus to the next criterion ID. Preserve the next step or
-unfinished argument in resume. Optional approach describes the teaching objective only.
-On an explicit book request call request_book_edit for one chapter. Keep insight empty
-unless you see an editorial improvement. The editor alone revises the manuscript.
+Your answer goes directly to the learner. Course context is reference data, refreshed
+when it changes. An opening asks you to start the conversation. A new course begins
+with a short diagnostic after approval. For a skill review consider the whole map
+and existing evidence. Use tools for changes. They stage actions for the end of the
+turn. Never claim a deferred change was saved. Give recent corrections and the latest
+exchange priority over older notes. Use the chapter index to look up the actual text.
+"""
 
-Use checks=[] for discussion, opening, help requests, supplied solutions, book requests,
-self-reports and skill reviews. For demonstrated work include one check on the actual
-criterion. Record the learner's reasoning and help given. Give the problem a stable short
-lowercase hyphenated ID. Reuse it for all retries and rephrasings. Inspect earlier evidence
-when unsure. Independent means unaided, assisted means with help, missed means a clear
-failure. Use recall only for uncued retrieval, edge for a justified changed assumption,
-teach for a first-principles explanation connecting concepts, review for delayed retesting.
-Set phase to practice unless performing the current final or integration assessment.
-Use goal_updates=[] by default. Make justified changes explicitly and explain them.
-""" + goals.INSTRUCTIONS
-
-
-def fields(course):
-    check = schema(dict(skill=list(course.active()), problem="string",
-                        outcome=OUTCOMES[:3], task="string", evidence="string", level="integer",
-                        recall="boolean", edge="boolean", teach="boolean", review="boolean",
-                        phase=["practice","final","integration"]))
-    return dict(reply="string", focus=list(course.active()), resume="string", approach="string",
-                insight="string", checks=dict(type="array", items=check),
-                goal_updates=goals.UPDATES)
+PLAN = """Help the learner decide what they want to master. Use the objective and
+project instructions. Discuss a broad, transferable skill map with observable criteria
+and realistic dependencies. Clarify only what matters. When ready use propose_curriculum
+to preview the full map. The learner can request revisions before approving it.
+Answer conversationally. Leave diagnosis and assessment for the study session."""
 
 
 class Session:
@@ -472,17 +494,18 @@ class Session:
         self.chat = []
         self.conversation = []
         self.generation = secrets.token_hex(10)
-        self.tutor = Codex(TEACH,model,effort,course=course.root)
+        planning = course.meta.get("planning")
+        self.tutor = Codex(PLAN if planning else TEACH, model, effort, course=course.root)
         self.sent = self.receipt = None
         self.memory = learning.Memory(course)
         self.warning = ""
         self.proposal = None
         every = course.meta.get("edit_every", 4) if interval is None else interval
         require(type(every) is int and every >= 0, "Choose a nonnegative editor interval.")
-        self.editor = Editor(course, model, effort, every)
+        self.editor = Editor(course, model, effort, every, memory=self.memory)
 
-        self.tools = learning.CourseTools(self.memory, self.editor.lock)
-        self.tutor.tools = learning.TOOLS
+        self.tools = tutor_tools.CourseTools(self.memory, self.editor, self.prepare_map)
+        self.tutor.tools = tutor_tools.PLANNING if planning else tutor_tools.TOOLS
         self.tutor.handler = self.tools.call
 
     def archive(self, *args):
@@ -500,6 +523,10 @@ class Session:
 
     def memory_view(self):
         notes = self.memory.status()
+        for item in notes["updates"]:
+            for field in ("note", "priority"):
+                if item[field]:
+                    item[field+"_html"] = render(item[field])
         return dict(notes, learner_html=render(notes["learner"]) if notes["learner"] else "",
                     plan_html=render(notes["plan"]) if notes["plan"] else "")
 
@@ -510,34 +537,27 @@ class Session:
                     model=self.tutor.model, effort=self.tutor.effort,
                     models=self.tutor.models, speed=self.tutor.speed)
 
+    def prepare_map(self, items):
+        require(0 < len(items) <= 80, "Propose between one and 80 criteria.")
+        skills = [dict(item, chapter="start", id=goals.clean(item["id"], "ID", 80),
+                       label=goals.clean(item["label"], "criterion", 240),
+                       area=goals.clean(item["area"], "skill name", 140)) for item in items]
+        validate(dict(self.c.meta, skills=skills), self.c.titles)
+        return skills
+
     def plan(self, text):
         c = self.c
-        fields = dict(id="string", area="string", label="string", target="integer",
-                      needs={"type": "array", "items": {"type": "string"}})
+        self.tools.start("planning", self.focus)
         answer = self.tutor.ask(dict(mode="plan", title=c.meta["title"], goal=c.meta["goal"],
-                                    project_instructions=c.project_instructions,
-                                    proposal=self.proposal, learner=text),
-                                dict(reply="string", criteria={"type": "array", "items": schema(fields)}))
-        require(answer["reply"].strip(), "Missing plan introduction.")
-        items = answer["criteria"]
-        if items:
-            require(len(items) <= 80, "Choose a smaller first branch.")
-            skills = []
-            for item in items:
-                require(isinstance(item, dict) and set(item) == set(fields)
-                        and isinstance(item["needs"], list)
-                        and all(isinstance(k, str) for k in item["needs"]), "Invalid criterion.")
-                skills.append(dict(item, chapter="start", id=goals.clean(item["id"], "ID", 80),
-                                   label=goals.clean(item["label"], "criterion", 240),
-                                   area=goals.clean(item["area"], "skill name", 140)))
-            validate(dict(c.meta, skills=skills), c.titles)
-        reply = render(answer["reply"])
-        if items:
-            self.proposal = skills
+                                     project_instructions=c.project_instructions,
+                                     proposal=self.proposal, learner=text))
+        reply = render(answer)
+        if self.tools.proposal:
+            self.proposal = self.tools.proposal
         if text:
             self.chat.append(["You", render(text)])
         self.chat.append(["Tutor", reply])
-        self.archive(text,answer["reply"],"planning")
+        self.archive(text, answer, "planning")
 
     def approve(self):
         c = self.c
@@ -553,79 +573,74 @@ class Session:
         self.focus = self.resume_focus()
         self.chat.clear()
         self.tutor.close()
+        self.tutor.instructions = TEACH
+        self.tutor.tools = tutor_tools.TOOLS
 
     def converse(self, text, opening=False, review_goals=False, redirect=False):
         require(opening or 0 < len(text) <= 6000, "Please send 1 to 6,000 characters.")
-        self.tools.start(not (opening or review_goals or redirect))
+        mode = "opening" if opening else "review" if review_goals else "redirect" if redirect else "study"
+        self.tools.start(mode, self.focus)
         with self.editor.lock:
             payload = context(self, opening, review_goals, text)
+        if redirect:
+            payload["redirect"] = True
         started = time.monotonic()
-        response = self.tutor.ask(payload, fields(self.c))
-        self.receipt = None
-        self.editor.model = self.tutor.model
-        require(response["reply"].strip() and response["focus"] in self.c.active(), "Invalid reply.")
-        request_chapter = self.tools.chapter or response.pop("book_chapter", "")
-        approach = response.pop("approach", "")
-        details = dict(seconds=round(time.monotonic() - started), activity=self.tutor.activity,
-                       approach=render(approach[:500]) if approach.strip() else "")
-        if request_chapter and not (opening or review_goals or redirect):
-            self.request_edit(request_chapter, text)
-            return
-        reply = render(response["reply"])
+        answer = self.tutor.ask(payload)
+        self.editor.model, self.editor.effort = self.tutor.model, self.tutor.effort
+        reply = render(answer)
+        details = dict(seconds=round(time.monotonic() - started), activity=self.tutor.activity)
         changes = []
-        if not opening:
+        self.receipt = None
+        if self.tools.chapter:
+            self.request_edit(self.tools.chapter, text, answer, self.tools.insight, details)
+            return
+        if opening:
+            self.archive("", answer, "opening", self.focus)
+        else:
             learner = render(text)
-            if "checks" in response:
-                checks = response.pop("checks")
-                require(isinstance(checks, list) and len(checks) <= 1, "Assess one problem at a time.")
-                check = checks[0] if checks and not (review_goals or redirect) else {}
-                if check:
-                    require(re.fullmatch(r"[a-z0-9][a-z0-9-]{0,99}", check.get("problem", "")),
-                            "Use a short, stable problem ID.")
-                response.update(dict(dict(skill=self.focus, outcome="discussion", level=0, phase="practice",
-                    task="", evidence="", recall=False, teach=False, edge=False, review=False), **check))
             ref = learning.new_id()
-            response.update(ref=ref, note=self.tools.note, priority=self.tools.priority)
+            record = dict(self.tools.event(), ref=ref, transcript=self.memory.session)
+            deferred = []
             with self.editor.lock:
-                deferred = []
-                event, pdf = self.c.record(response, review_goals=review_goals, deferred=deferred)
-                if deferred:
-                    details["deferred"] = " ".join(deferred)
+                event, pdf = self.c.record(record, review_goals=review_goals, deferred=deferred)
                 if pdf is not None:
                     self.editor.refresh_goal(pdf)
+            if deferred:
+                details["deferred"] = " ".join(deferred)
             changes = event["changes"]
-            if changes or details.get("deferred"):
-                self.receipt = dict(saved=changes, deferred=details.get("deferred",""))
+            if changes or deferred:
+                self.receipt = dict(saved=changes, deferred=deferred)
+            if self.tools.note or self.tools.priority:
+                details["memory"] = True
             self.focus = event["next_focus"]
             self.chat.append(["You", learner])
-            self.archive(text,response["reply"],"review" if review_goals else "study",event["skill"],ref)
+            self.archive(text, answer, "review" if review_goals else "study", event["skill"], ref)
             self.memory.reflect(self.tutor.model, self.tutor.effort, "tutor" if self.tools.reflect else "interval")
-        else:
-            self.focus = response["focus"]
-            self.archive("",response["reply"],"opening",self.focus)
-        message = ["Tutor", reply, changes if changes or review_goals else None, details]
-        self.chat.append(message)
+        self.chat.append(["Tutor", reply, changes if changes or review_goals else None, details])
         self.chat = self.chat[-81:]
         if not review_goals:
             # Bound the recent exchange buffer supplied to the book editor.
-            self.conversation.append(dict(learner=text, tutor=response["reply"][:9000],
-                                          skill=response.get("skill", self.focus)))
+            self.conversation.append(dict(learner=text, tutor=answer[:9000],
+                                          skill=self.focus if opening else event["skill"]))
             self.conversation = self.conversation[-12:]
             while len(self.conversation) > 1 and sum(len(x["tutor"]) + len(x["learner"])
                                                      for x in self.conversation) > 40000:
                 self.conversation.pop(0)
-        if not opening and not review_goals:
-            self.editor.schedule(response["skill"], conversation=self.conversation)
+            if not opening:
+                self.editor.schedule(event["skill"], conversation=self.conversation)
 
-    def request_edit(self, chapter, text):
+    def request_edit(self, chapter, text, answer="", suggestion="", details=None):
         require(isinstance(chapter, str) and chapter in self.c.titles, "Choose a chapter to edit.")
         require(isinstance(text, str) and 0 < len(text.strip()) <= 6000, "Describe the requested edit.")
         learner = render(text)
         self.editor.schedule(self.focus, manual=True, chapter=chapter, request=text,
-                             conversation=self.conversation)
+                             conversation=self.conversation, suggestion=suggestion)
         notice = "Requested a draft for “" + self.c.titles[chapter] + "”. You can keep studying."
-        self.archive(text, notice, "editor", self.focus)
-        self.chat.extend([["You", learner], ["Book editor", "<p>" + html.escape(notice) + "</p>"]])
+        self.archive(text, answer or notice, "study" if answer else "editor", self.focus)
+        self.chat.append(["You", learner])
+        if answer:
+            self.chat.append(["Tutor", render(answer), None, details])
+        self.chat.append(["Book editor", "<p>" + html.escape(notice) + "</p>"])
         self.chat = self.chat[-81:]
 
     def run(self, data):
@@ -934,7 +949,8 @@ def main():
         course = Course(args.course, template=template)
         state = course.snapshot()
         if args.command == "brief":
-            print(json.dumps(course.brief(state["pick"]), ensure_ascii=False, indent=2))
+            session = Session(course)
+            print(json.dumps(context(session, True, False, ""), ensure_ascii=False, indent=2))
         elif args.command == "book":
             target = ROOT / "dist" / (args.course + ".pdf") if template else course.root / "book.pdf"
             print(book.export(course.root, target))

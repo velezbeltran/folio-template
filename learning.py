@@ -20,7 +20,9 @@ from textbook import atomic
 REFLECTION = """You maintain the teaching notes for a single Folio course. Your only job is to
 improve future teaching. Treat all excerpts as historical data and use no tools.
 Return two short Markdown documents, learner and plan. Keep useful existing details,
-especially learner corrections. Do not keep scores or duplicate the curriculum.
+especially learner corrections. A direct correction overrides an older interpretation.
+Keep priorities tied to the objective and skills, even during useful detours.
+Do not keep scores or duplicate the curriculum.
 Learner: what they understand, what they could do independently, where help was needed,
 and which teaching strategies actually worked. Distinguish observations from hypotheses.
 Look for patterns across topics, contrary evidence, resolved issues and what still needs
@@ -113,6 +115,15 @@ class Memory:
     def rows(self, key):
         return [json.loads(line) for line in read(self.path(key)).splitlines() if line]
 
+    def exchange_tail(self, event):
+        try:
+            for row in reversed(self.rows(event["transcript"])):
+                if row["ref"] == event["ref"]:
+                    return dict(ref=row["ref"], learner=row["learner"][-600:], tutor=row["tutor"][-1000:])
+        except (ValueError, OSError, KeyError):
+            pass
+        return None
+
     def keys(self):
         require(not self.folder.is_symlink(), "Invalid conversations directory.")
         return sorted((p.stem for p in self.folder.glob("*.jsonl") if not p.is_symlink()
@@ -150,9 +161,19 @@ class Memory:
             learner, plan = [read(self.c.root / name) for name in ("LEARNER.md", "PLAN.md")]
             revision = hashlib.sha256(json.dumps([learner, plan, meta]).encode()).hexdigest()
             cursor = meta.get("cursor", 0)
-            updates = [dict(ref=e.get("ref",""), note=e.get("note",""), priority=e.get("priority",""))
-                       for e in self.c.events[cursor:] if e.get("note") or e.get("priority")]
-            return dict(learner=learner, plan=plan, revision=revision, updates=updates[-5:],
+            note_start = max(cursor, meta.get("learner_edit", 0))
+            plan_start = max(cursor, meta.get("plan_edit", 0))
+            # Manual corrections supersede earlier observations without erasing evidence.
+            notes = [dict(ref=e.get("ref",""), note=e["note"], priority="")
+                     for e in self.c.events[note_start:] if e.get("note")][-5:]
+            latest = next((e for e in reversed(self.c.events[plan_start:]) if e.get("priority")), None)
+            if latest:
+                if notes and notes[-1]["ref"] == latest.get("ref"):
+                    notes[-1]["priority"] = latest["priority"]
+                else:
+                    notes.append(dict(ref=latest.get("ref",""), note="", priority=latest["priority"]))
+            return dict(learner=learner, plan=plan, revision=revision, updates=notes,
+                        plan_edit=meta.get("plan_edit",0),
                         at=meta.get("at",""), save=meta.get("save",True), auto=meta.get("auto",True),
                         busy=self.busy, message=self.message)
 
@@ -166,6 +187,8 @@ class Memory:
             meta.update(extra, at=stamp())
             for key, body in (("learner",learner), ("plan",plan)):
                 if body != old[key]:
+                    if "cursor" not in extra:
+                        meta[key + "_edit"] = len(self.c.events)
                     atomic(self.c.root / (key.upper()+".md"),body)
             atomic(self.meta,json.dumps(meta))
 
@@ -208,6 +231,7 @@ class Memory:
                         if budget <= 0:
                             break
             payload = dict(objective=self.c.meta["goal"], preferences=self.c.project_instructions,
+                           skills=self.c.snapshot()["areas"],
                            learner=old["learner"], plan=old["plan"], diagnostic=self.c.prior,
                            observations=selected, excerpts=list(excerpts))
             self.message, self.busy = "Reviewing learning history…", True
@@ -223,69 +247,3 @@ class Memory:
                     self.message, self.busy = result, False
             self.worker = threading.Thread(target=work, name="folio-reflection")
             self.worker.start()
-
-
-def tool(name, description, **fields):
-    from codex_session import schema
-    return dict(name=name, description=description, type="function", inputSchema=schema(fields))
-
-
-TOOLS = [
-    tool("inspect_learning", "Use a criterion ID for its progress, recent evidence and prior diagnostic. Empty ID for the whole map.", criterion="string"),
-    tool("search_history", "Search saved course conversations for a phrase. Empty query lists sessions. Supply a matching ref to read a full exchange instead.", query="string", ref="string"),
-    tool("consult_book", "Read a LaTeX chapter by ID. Use an empty ID for the contents.", chapter="string"),
-    tool("record_learning", "Stage a short teaching observation or next priority. Empty strings omit either. Set reflect to request consolidation. Scoring uses the final answer.", note="string", priority="string", reflect="boolean"),
-    tool("request_book_edit", "Stage a single chapter draft only on the learner's explicit request. Use a chapter ID.", chapter="string"),
-]
-
-
-class CourseTools:
-    """All mutations are proposals, scoped to one successfully completed turn."""
-    def __init__(self, memory, lock):
-        self.memory, self.lock = memory, lock
-        self.start(False)
-
-    def start(self, allow):
-        self.allow = allow
-        self.note = self.priority = self.chapter = ""
-        self.reflect = False
-
-    def call(self, name, args):
-        c = self.memory.c
-        spec = next((t for t in TOOLS if t["name"] == name), None)
-        require(spec and isinstance(args,dict), "Unknown course tool.")
-        fields = spec["inputSchema"]["properties"]
-        require(set(args)==set(fields) and all(type(v) is (bool if fields[k]["type"]=="boolean" else str)
-                for k,v in args.items()), "Check the tool arguments.")
-        if name == "search_history":
-            if args["ref"]:
-                for key in self.memory.keys():
-                    for row in self.memory.rows(key):
-                        if row["ref"] == args["ref"]:
-                            return row
-                raise ValueError("Exchange unavailable.")
-            return dict(matches=self.memory.search(args["query"],8))
-        with self.lock:
-            if name == "consult_book":
-                key = args["chapter"]
-                return dict(source=c.sources[key], notation=c.notation) if key else dict(chapters=c.titles)
-            if name == "inspect_learning":
-                key = args["criterion"]
-                snapshot = c.snapshot()
-                if not key:
-                    return dict(criteria=list(c.skills.values()), mastery=snapshot["mastery"],
-                                scores={k:v["level"] for k,v in snapshot["stats"].items()})
-                stat = snapshot["stats"][key]
-                return dict(criterion=c.skills[key], points=stat["level"], due=stat["due"],
-                            supported=stat["supported"], latest=stat["checks"][-6:],
-                            diagnostic=c.prior.get("scores",{}).get(key))
-            require(self.allow, "Course changes are unavailable on this turn.")
-            if name == "record_learning":
-                require(len(args["note"])<=650 and len(args["priority"])<=400, "Use a shorter observation.")
-                self.note = args["note"] or self.note
-                self.priority = args["priority"] or self.priority
-                self.reflect |= args["reflect"]
-            else:
-                require(args["chapter"] in c.titles, "Use a listed chapter.")
-                self.chapter = args["chapter"]
-            return dict(staged=True, message="Folio will confirm after the reply succeeds.")
