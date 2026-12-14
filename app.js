@@ -89,11 +89,23 @@ let stage = "Thinking";
 function pdfURL(isDraft) {
   if (demo) return "least-squares.pdf";
   return location.pathname + (isDraft ? "/draft.pdf" : "/book.pdf") +
-    "?v=" + (isDraft ? book.proposal?.id || book.revision : book.revision);
+    "?v=" + (isDraft ? book.proposal?.id || book.revision : book.revision + (book.unreviewed?.length ? "-review" : ""));
 }
 
 function readerURL(url) {
   return D.renderPages ? url.replace(".pdf?", ".pdf/read?") : url;
+}
+
+function reviewInfo(isDraft) {
+  const version = isDraft ? book.proposal : book;
+  if (!isDraft && !book.unreviewed?.length) return "";
+  const count = version.pages?.length;
+  const label = count
+    ? `<mark>Changes</mark> on ${count} page${count === 1 ? "" : "s"}`
+    : "See the source comparison for deletions or changes without visible highlights.";
+  const diff = isDraft ? version.diff : book.changes;
+  return `<div class="book-review">${label}${diff ? `<details class="changes"><summary>Compare LaTeX</summary><pre>${esc(diff)}</pre></details>` : ""}</div>` +
+    (!isDraft && !book.proposal && !book.busy ? btn("approve-book","Approve changes","primary") : "");
 }
 
 // Keep the PDF separate so a new reply doesn't reset the page or zoom.
@@ -110,12 +122,12 @@ function syncReader() {
   if (frame.getAttribute("src") !== source) frame.setAttribute("src", source);
   $("reader-link").href = url;
   $("reader-title").textContent = isDraft ? "Draft" : "Textbook";
-  $("reader-actions").innerHTML = demo ? "" : book.proposal
+  $("reader-actions").innerHTML = demo ? "" : reviewInfo(isDraft) + (book.proposal
     ? `<div class="draft-summary">${esc(book.proposal.summary)}</div>` +
       btn("toggle", isDraft ? "Current PDF" : "Preview draft") +
       btn("accept", "Accept edit", "primary") + btn("discard", "Discard", "link")
     : book.busy ? esc(book.message) : btn("edit-book", editing ? "Cancel edit" : "Request an edit", "link") +
-      (book.undo ? btn("undo", "Undo last edit", "link") : "");
+      (book.undo ? btn("undo", "Undo last edit", "link") : ""));
 }
 
 function option(value, text, selected) {
@@ -195,6 +207,7 @@ function studyBookTools() {
     ${btn("edit-book","Cancel","link")}</div>`;
   if (book.proposal) return btn("review-draft","Review draft","link");
   if (book.busy) return tiny("Editing…");
+  if (book.unreviewed?.length) return btn("review-book", "Review changes", "review-link");
   return btn("edit-book","Edit book","link");
 }
 function study() {
@@ -261,7 +274,7 @@ function bookPage() {
       ? ""
       : btn("propose", "Request an edit") +
         (book.undo ? btn("undo", "Undo last edit", "link") : "");
-  const diff = book.proposal?.diff || book.diff;
+  const diff = book.proposal || book.unreviewed?.length ? "" : book.diff;
   return `<div class="column">
       <div class="pdfbar">${tiny(showingDraft ? "Draft PDF" : "Current edition")}
         <a href="${esc(url)}" target="_blank" rel="noopener">Open PDF in a new tab ↗</a></div>
@@ -277,7 +290,7 @@ function bookPage() {
           ? ""
           : side(
               "Book editor",
-              bookInfo() +
+              bookInfo() + reviewInfo(showingDraft) +
                 review +
                 (diff
                   ? `<details class="changes"><summary>View LaTeX changes</summary><pre>${esc(diff)}</pre></details>`
@@ -547,6 +560,7 @@ function monitor() {
         }
       }
       if (wasEditing && !book.busy) {
+        if (book.proposal && (view === "book" || reading)) preview = true;
         if (view === "book") paint();
         if (view === "study") {
           if ($("editor-action")) $("editor-action").innerHTML = studyBookTools();
@@ -745,6 +759,7 @@ function act(action) {
     $("model-dialog").close();
     return request("configure",{model:$("model-choice").value,effort:$("effort-choice").value,speed:$("speed-choice").value});
   }
+  if (action === "review-book") { reading = true; preview = false; syncReader(); return; }
   if (action === "review-draft") {
     reading = true; preview = true; syncReader(); return;
   }

@@ -1,5 +1,7 @@
 """Native LaTeX manuscripts, legacy import and validated local PDF builds."""
+import difflib
 import hashlib
+import xml.etree.ElementTree as ET
 import json
 import os
 from pathlib import Path
@@ -163,7 +165,75 @@ def literal(text):
     return "".join(extra.get(c, "\\"+c if c in "&%$#_{}" else c) for c in text)
 
 
-def compile_pdf(name, meta, notes, sources):
+
+def pdf_words(pdf):
+    """Poppler's word coordinates in PDF points, excluding the running page number."""
+    raw = subprocess.run(["pdftotext", "-bbox", "-raw", "-", "-"], input=pdf,
+                         capture_output=True, check=True, timeout=20).stdout
+    # Some TeX symbol fonts yield legacy control codes. Keep them distinct in
+    # the comparison without feeding XML 1.0 forbidden characters to the parser.
+    raw = re.sub(rb"[\x00-\x08\x0b\x0c\x0e-\x1f]", lambda m: chr(0xe000+m[0][0]).encode(), raw)
+    pages = ET.fromstring(raw).findall(".//{*}page")
+    words = []
+    for n, page in enumerate(pages, 1):
+        height = float(page.get("height"))
+        for word in page.iterfind(".//{*}word"):
+            x, y, right, bottom = (float(word.get(k)) for k in ("xMin","yMin","xMax","yMax"))
+            if y > height - 70 or not word.text:
+                continue
+            words.append((word.text, n, x, height-bottom, right, height-y))
+    return words
+
+
+def changed_boxes(before, after):
+    """Map added or replaced words to physical pages, ignoring simple page reflow."""
+    old = [row[0] for row in pdf_words(before)]
+    rows = pdf_words(after)
+    new = [row[0] for row in rows]
+    boxes = {}
+    for tag, _, _, i, j in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+        if tag not in ("insert", "replace"):
+            continue
+        for _, page, x, y, r, top in rows[i:j]:
+            lines = boxes.setdefault(page, [])
+            if lines and abs(lines[-1][1]-y) < 1.5 and -1 <= x-lines[-1][2] < 6:
+                lines[-1][2] = max(r, lines[-1][2])
+                lines[-1][3] = max(top, lines[-1][3])
+            else:
+                lines.append([x, y, r, top])
+    return boxes
+
+
+def highlight_layer(boxes):
+    # Only numerical geometry enters the trusted template. Leave chapter sources,
+    # line breaking, links, theorem numbers and the PDF text layer untouched.
+    lines = [r"\AddToHook{shipout/background}{%"]
+    for page, rects in boxes.items():
+        lines.append(r"\ifnum\ReadonlyShipoutCounter=" + str(page) + r"\relax%")
+        lines.append(r"\pdfliteral page{q 1 0.93 0.38 rg")
+        for x, y, right, top in rects:
+            lines.append(f"{x-1:.2f} {y-1:.2f} {right-x+2:.2f} {top-y+2:.2f} re f")
+        lines.append(r"Q}\fi%")
+    return "\n".join(lines) + "\n}\n"
+
+
+def review_pdf(name, meta, notes, sources, clean, baseline):
+    """Return the review copy and its changed page numbers. Always keep a clean fallback."""
+    if not baseline or not shutil.which("pdftotext"):
+        return clean, []
+    try:
+        before = compile_pdf(name, meta, notes, {**sources, **baseline})
+        boxes = changed_boxes(before, clean)
+        if boxes:
+            return compile_pdf(name, meta, notes, sources, highlights=boxes), sorted(boxes)
+    except (ValueError, OSError, subprocess.SubprocessError, ET.ParseError):
+        # The approved chapters may reference a label that was subsequently moved.
+        # The complete source comparison remains available in the app.
+        pass
+    return clean, []
+
+
+def compile_pdf(name, meta, notes, sources, *, highlights=None):
     index(sources)
     validate_tex(notes)
     binary = engine()
@@ -176,6 +246,8 @@ def compile_pdf(name, meta, notes, sources):
         body = (r"\newcommand{\booktitle}{" + literal(meta["title"]) + "}\n" +
                 r"\newcommand{\bookgoal}{" + literal(meta["goal"]) + "}\n" +
                 r"\newcommand{\conventions}{" + notes + "}\n")
+        if highlights:
+            body += highlight_layer(highlights)
         (wd / "content.tex").write_text(body, encoding="utf-8")
         (wd / "chapters.tex").write_text("\n\n".join(sources.values()), encoding="utf-8")
         for _ in range(3):

@@ -8,7 +8,7 @@
 body { margin: 0; background: #f4f4f4; font: 14px system-ui; color: #202020 }
 nav { height: 42px; padding: 5px 12px; display: flex; gap: 6px; align-items: center; background: white; border-block: 1px solid #eee }
 button,select { font: inherit; color: inherit; border: 1px solid #e8e8e8; background: white; border-radius: 8px; height: 30px; padding: 0 8px }
-select { min-width: 0; max-width: 70%; margin-right: auto; text-overflow: ellipsis }
+select { min-width: 0; flex: 1; max-width: 70%; margin-right: auto; text-overflow: ellipsis }
 button { cursor: pointer; min-width: 32px }
 button:hover { background: #f6f6f6 }
 main { height: calc(100dvh - 42px); overflow: auto; overscroll-behavior: contain }
@@ -17,6 +17,7 @@ img { display: block; width: 100%; height: auto; margin-bottom: 10px; background
 </style>
 <nav aria-label="Reading controls">
   <select aria-label="Go to page"><!--OPTIONS--></select>
+  <button id="next" hidden>Next change</button>
   <button id="out" aria-label="Zoom out">−</button>
   <button id="fit" title="Fit width">Fit</button>
   <button id="in" aria-label="Zoom in">+</button>
@@ -25,6 +26,13 @@ img { display: block; width: 100%; height: auto; margin-bottom: 10px; background
 <script nonce="NONCE">
 const main = document.querySelector("main"), pages = document.querySelector("article");
 const picker = document.querySelector("select");
+const changed = /*CHANGED*/[];
+const next = document.getElementById("next");
+next.hidden = changed.length < 2;
+next.onclick = () => {
+  picker.selectedIndex = (changed.find(n => n > picker.selectedIndex + 1) || changed[0]) - 1;
+  picker.onchange();
+};
 const step = () => pages.firstElementChild.getBoundingClientRect().height + 10;
 picker.onchange = () => { main.scrollTop = picker.selectedIndex * step(); };
 main.onscroll = () => {

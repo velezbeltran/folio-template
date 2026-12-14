@@ -706,7 +706,7 @@ class Session:
             self.request_edit(data.get("chapter"), data.get("text"))
         elif action == "propose":
             self.editor.schedule(self.focus, manual=True, conversation=self.conversation)
-        elif action in ("accept", "discard", "undo"):
+        elif action in ("accept", "discard", "undo", "approve-book"):
             self.editor.decide(action, data["revision"])
         elif action == "reset":
             self.memory.reflect(self.tutor.model,self.tutor.effort,"reset")
@@ -760,7 +760,7 @@ def page(data):
     return read(ROOT/"ui.html").replace("/*CSS*/", css).replace("/*APP*/", script).replace("/*DATA*/", payload)
 
 
-def reader_html(pdf, token):
+def reader_html(pdf, token, changed=()):
     # Use the actual typeset pages even when embedded PDF viewers are unavailable.
     text = subprocess.run(["pdftotext", "-layout", "-", "-"], input=pdf,
                           stdout=subprocess.PIPE, timeout=15, check=True).stdout.decode()
@@ -774,13 +774,17 @@ def reader_html(pdf, token):
             label += " · " + " ".join(match[2].split())[:100]
         elif text.startswith(("Contents\n", "Preface\n")):
             label += " · " + text.splitlines()[0]
-        selected = " selected" if match and match[1] == "1" else ""
+        if i in changed:
+            label += " · Changes"
+        start = i == changed[0] if changed else match and match[1] == "1"
+        selected = " selected" if start else ""
         options.append(f"<option{selected}>{html.escape(label)}</option>")
         # Reserve the A4 page height before the browser starts lazy loading.
         images.append(f'<img width="1273" height="1800" loading="lazy" src="page-{i}.png" '
                       f'alt="{html.escape(label)}" aria-describedby="text-{i}">'
                       f'<span hidden id="text-{i}">{html.escape(text)}</span>')
     return (read(ROOT / "reader.html").replace("NONCE", token)
+            .replace("/*CHANGED*/[]", json.dumps(changed))
             .replace("<!--OPTIONS-->", "".join(options)).replace("<!--PAGES-->", "".join(images)))
 
 
@@ -825,9 +829,12 @@ def serve(course, open_browser=False, **options):
             page_route = re.fullmatch(rf"/{token}/(book|draft)\.pdf/(read|page-([1-9][0-9]{{0,4}})\.png)", route)
             if page_route and can_render:
                 try:
-                    pdf = session.editor.pdf(page_route[1] == "draft")
+                    preview = page_route[1] == "draft"
+                    with session.editor.lock:
+                        pdf = session.editor.pdf(preview)
+                        changed = session.editor.pending["display"]["pages"] if preview else session.editor.pages
                     if page_route[2] == "read":
-                        return self.reply(reader_html(pdf, token), 200, "text/html")
+                        return self.reply(reader_html(pdf, token, changed), 200, "text/html")
                     number = page_route[3]
                     with render_slots:
                         png = subprocess.run(["pdftoppm", "-png", "-scale-to", "1800", "-singlefile",

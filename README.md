@@ -107,6 +107,14 @@ The editor weighs the discussion and tutor suggestions together. It follows [BOO
 
 The count and saved study notes survive restarts. Automatic reviews use up to 24 unreviewed study records and matching exchanges from the current chat buffer. The buffer holds up to 12 exchanges (40,000 characters total, at most 9,000 per tutor reply). New conversation clears this buffer. The editor does not automatically load archived chats. It receives up to 32,000 characters of related chapters and may only revise a chapter supplied in full. Automatic revisions must preserve labels and pass a PDF build. Book shows the latest diff and an undo action. A compile checks layout and references. Review mathematical correctness yourself.
 
+### Reviewing the PDF
+
+Automatic edits accumulate until you select **Approve changes** in the Book tab or the study reader. **Review changes** opens the reader at the first marked page. Use **Next change** to move between marked pages. Approval removes the yellow highlights from the reader and local PDF and keeps the revised text. You can still undo the latest edit.
+
+Manual drafts show the requested chapter’s changes for review. Accepting a draft approves that chapter. Outstanding edits in other chapters remain marked. Discarding a draft preserves the current edition. Review state stays in the private course across restarts.
+
+Highlights compare the typeset words with the approved edition using Poppler’s `pdftotext`. Layout changes, hyphenation and mathematical symbols can affect word matching. **Compare LaTeX** shows exact source changes including deletions, even if highlighting is unavailable. Highlighting never changes the LaTeX manuscript.
+
 Existing courses retain their configured `edit_every`. Use `--edit-every 8` to override an earlier interval or `--edit-every 0` for manual updates only. **Request an edit** lets you preview a draft PDF and accept or discard the change. The editor saves revisions in `.folio/`. The working PDF is `book.pdf` inside the course. Run `python3 folio.py book my-course` to rebuild it after a manual change.
 
 ## Updating goals

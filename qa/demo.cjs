@@ -94,6 +94,21 @@ async function main() {
   live.act("progress");
   assert.match(live.content(), /Recent skill changes/);
   assert.match(live.content(), /Check uniqueness/);
+  const marked = {...data, messages:[["Tutor","Ready."]], renderPages:true, book:{...data.book, unreviewed:["projection"],
+      pages:[4,6], changes:"+A <useful> explanation."}};
+  const checking = page(code.replace(/const D=.+;/, () => "const D=" + JSON.stringify(marked) + ";"),
+    async (_, {body}) => {
+      assert.equal(JSON.parse(body).action, "approve-book");
+      return {ok:true, json:async()=>({...marked,book:data.book})};
+    });
+  assert.match(checking.content(), /Review changes/);
+  checking.act("review-book");
+  assert.match(checking.get("reader-actions").innerHTML,/Approve changes/);
+  assert.match(checking.get("reader-actions").innerHTML,/&lt;useful&gt;/);
+  assert.match(checking.get("reader-pdf").src, /-review/);
+  await checking.act("approve-book");
+  assert.doesNotMatch(checking.get("reader-pdf").src, /-review/);
+  assert.doesNotMatch(checking.get("reader-actions").innerHTML, /Approve changes/);
   const readerData = {...data, renderPages:true, messages: [["Tutor", "Ready.", null,
     {activity:["Thinking","Writing a response"],seconds:4,approach:"<p>Compare directions.</p>"}]],
     model:"example", effort:"high", speed:"default", models:[{id:"example", name:"Example",

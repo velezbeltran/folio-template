@@ -126,11 +126,14 @@ def check(root, url, handler):
             assert info["proposal"] and "An added observation." in info["proposal"]["diff"], info
             assert request(suffix="/draft.pdf").startswith(b"%PDF")
             if state["renderPages"]:
-                assert b"page-1.png" in request(suffix="/draft.pdf/read?v=preview")
+                assert info["proposal"]["pages"], "Draft should mark the added text"
+                draft_view = request(suffix="/draft.pdf/read?v=preview")
+                assert b"page-1.png" in draft_view and b"Changes</option>" in draft_view
                 assert request(suffix="/draft.pdf/page-1.png").startswith(b"\x89PNG")
         if action in ("accept", "discard", "undo"):
             assert (chapter.read_bytes() != initial) == (action == "accept")
         if action == "accept":
+            assert not info["unreviewed"] and not info["pages"]
             assert request(suffix="/book.pdf?v=updated").startswith(b"%PDF")
             if state["renderPages"]:
                 assert b"<option selected>" in request(suffix="/book.pdf/read?v=updated")

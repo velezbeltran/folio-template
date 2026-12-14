@@ -289,6 +289,60 @@ class CourseTests(unittest.TestCase):
             self.assertEqual(again.c.snapshot()["mastery"]["points"], 4)
             self.assertEqual(len(again.c.events), 8)
 
+    def test_symbol_font_control_codes_do_not_break_pdf_review(self):
+        raw = b'<doc><page height="840"><word xMin="5" xMax="20" yMin="50" yMax="65">\x01</word></page></doc>'
+        with patch("textbook.subprocess.run") as poppler:
+            poppler.return_value.stdout = raw
+            words = book.pdf_words(b"example")
+            self.assertEqual(words[0][1:], (1, 5, 775, 20, 790))
+
+    def test_review_accumulates_until_approval_and_keeps_undo(self):
+        s = f.Session(self.c, interval=1)
+        initial = self.c.sources.copy()
+        def marks(name, meta, notes, sources, clean, baseline):
+            return (b"marked", [4, 6]) if baseline else (clean, [])
+        with patch("textbook.compile_pdf", return_value=b"clean"), patch("textbook.review_pdf", side_effect=marks):
+            for key, addition in [("projection","First"), ("projection","Second"), ("coefficients","Third")]:
+                self.c.record(reply(book_topic=key))
+                with patch("editor.draft", return_value=dict(key=key,latex=self.c.sources[key]+addition+"\n",summary=addition)):
+                    s.editor.schedule("normal")
+                    s.editor.worker.join(5)
+                self.assertEqual(s.editor.output.read_bytes(), b"marked")
+                self.assertEqual(s.editor.baseline[key], initial[key])
+            again = f.Session(f.Course("calc"))
+            state = again.editor.status()
+            self.assertEqual(set(state["unreviewed"]), {"projection", "coefficients"})
+            self.assertTrue(all(t in state["changes"] for t in ["First", "Second", "Third"]))
+            self.assertEqual(again.editor.pdf(), b"marked")
+            with self.assertRaises(ValueError):
+                again.editor.decide("approve-book", "stale")
+            before = again.c.sources.copy()
+            result = again.run(dict(action="approve-book", revision=state["revision"], version=again.generation))
+            self.assertFalse(result["book"]["unreviewed"] or result["book"]["pages"])
+            self.assertEqual(again.c.sources, before)
+            self.assertEqual(again.editor.output.read_bytes(), b"clean")
+            self.assertEqual(again.editor.pdf(), b"clean")
+            self.assertTrue(result["book"]["undo"])
+            self.assertFalse(f.Session(f.Course("calc")).editor.baseline)
+
+    def test_undo_and_draft_review_preserve_other_chapters(self):
+        s = f.Session(self.c, interval=1)
+        with patch("textbook.compile_pdf", return_value=b"clean"), patch("textbook.review_pdf", return_value=(b"review",[4])):
+            for key in ("projection","coefficients"):
+                self.c.record(reply(book_topic=key))
+                with patch("editor.draft",return_value=dict(key=key,latex=self.c.sources[key]+"New.\n",summary="Edit")):
+                    s.editor.schedule("normal")
+                    s.editor.worker.join(5)
+            s.editor.decide("undo", s.editor.status()["revision"])
+            self.assertEqual(list(s.editor.baseline), ["projection"])
+            for action in ("discard","accept"):
+                with patch("editor.draft",return_value=dict(latex=self.c.sources["coefficients"]+"More.\n",summary="Edit")):
+                    s.editor.schedule("normal", manual=True, chapter="coefficients")
+                    s.editor.worker.join(5)
+                self.assertEqual(s.editor.pdf(True), b"review")
+                s.editor.decide(action, s.editor.status()["revision"])
+                self.assertEqual(list(s.editor.baseline), ["projection"])
+
     def test_editor_conflict_and_compile_failure(self):
         s = f.Session(self.c)
         old = self.c.sources["projection"]

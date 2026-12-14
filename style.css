@@ -863,3 +863,9 @@ main.progress {
 .plot-key > span { display: flex; gap: 7px; align-items: center; min-width: 0; }
 .plot-key i { width: 16px; height: 3px; border-radius: 4px; background: var(--series); flex: none; }
 .plot-label { overflow-x: auto; }
+
+.book-review { flex: 1 0 100%; min-width: 0; font-size: 14px; line-height: 1.55; }
+.book-review mark, button.review-link { background: #ffed82; color: #342b04; border-radius: 5px; padding: 2px 5px; }
+.book-review .changes { margin: 4px 0; }
+.book-review pre { max-height: 22vh; overflow: auto; }
+#reader-actions .book-review { max-width: 100%; }
