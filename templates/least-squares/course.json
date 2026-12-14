@@ -10,36 +10,39 @@
   "skills": [
     {
       "id": "normal",
-      "label": "Derive the normal equations",
+      "label": "Connect least squares to orthogonal projection",
       "chapter": "projection",
-      "needs": []
+      "needs": [],
+      "description": "Move between the geometric picture and first-order conditions. Explain why they describe the same minimizers."
     },
     {
       "id": "fitted",
-      "label": "Prove the fitted vector is unique",
+      "label": "Prove when a best approximation is unique",
       "chapter": "projection",
       "needs": [
         "normal"
-      ]
+      ],
+      "description": "Use the geometry of the space to justify existence and uniqueness, and explain how the argument can fail."
     },
     {
       "id": "kernel",
-      "label": "Describe all minimizing coefficients",
+      "label": "Analyze identifiability through the null space",
       "chapter": "coefficients",
       "needs": [
         "normal"
-      ]
+      ],
+      "description": "Characterize all solutions, distinguish fitted values from coefficients and explain which changes leave the data unchanged."
     },
     {
       "id": "predict",
-      "label": "Test uniqueness on a new input",
+      "label": "Reason about predictions beyond the observed data",
       "chapter": "practice",
       "needs": [
         "kernel",
         "fitted"
-      ]
+      ],
+      "description": "Decide which conclusions survive a change of inputs or model, and construct counterexamples when they do not."
     }
   ],
-  "target": 4,
   "edit_every": 4
 }

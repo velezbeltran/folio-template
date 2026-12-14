@@ -1,4 +1,4 @@
-"""Validate explicit tutor decisions. Recording a check never requests a change."""
+"""Validate explicit map changes and judgments. The tutor decides what the work shows."""
 from copy import deepcopy
 import re
 
@@ -6,7 +6,6 @@ from mastery import progress
 from textbook import ID
 
 ACTIONS = ("course", "add", "revise", "archive", "restore", "score")
-FIELDS = {"action", "id", "area", "label", "chapter", "needs", "target", "points", "reason"}
 
 
 def check(condition, message):
@@ -19,24 +18,21 @@ def clean(value, name, limit):
     return " ".join(value.split())
 
 
-def plan(course, event, updates, today, validate, deferred=None):
-    """Prepare the entire batch against a copy before touching the working course."""
+def plan(course, event, updates, today, validate):
+    """Prepare a complete batch before writing anything."""
     meta = deepcopy(course.meta)
     skills = {s["id"]: s for s in meta["skills"]}
     changes, ratings, touched = [], {}, set()
-    default = meta.get("target", 4)
     for item in updates:
-        check(isinstance(item, dict) and set(item) == FIELDS,
-              "Incomplete goal update.")
-        action, key = item["action"], item["id"]
+        action, key = item["action"], item.get("id", "")
         check(action in ACTIONS, "Unknown goal action.")
-        reason = clean(item["reason"], "goal change reason", 500)
+        reason = clean(item["reason"], "reason for the change", 900)
         if action == "course":
             key = ""
         else:
             check(isinstance(key, str) and re.fullmatch(ID, key) and len(key) <= 80, "Invalid skill ID.")
         token = (key, action == "score")
-        check(token not in touched, "Repeated change to the same goal.")
+        check(token not in touched, "Repeated change to the same skill.")
         touched.add(token)
         old = skills.get(key)
         if action == "course":
@@ -45,53 +41,39 @@ def plan(course, event, updates, today, validate, deferred=None):
             meta["goal"] = label
             title = "Course goal"
         elif action in ("add", "revise"):
-            check((old is None) == (action == "add"), "Expected a new ID for add or an existing ID for revise.")
-            label = clean(item["label"], "goal label", 240)
-            needs, chapter, target = item["needs"], item["chapter"], item["target"]
-            check(isinstance(needs, list) and all(isinstance(n, str) for n in needs)
-                  and len(set(needs)) == len(needs), "Invalid prerequisites.")
-            check(isinstance(chapter, str) and chapter in course.titles, "Use an existing book chapter.")
-            check(type(target) is int and target in (4, 5), "Target must be 4 or 5.")
-            new = dict(old or {}, id=key, label=label, chapter=chapter, needs=needs, target=target)
-            area = item["area"] or (old or {}).get("area")
-            if area:
-                new["area"] = clean(area, "skill name", 140)
-            if old is None:
-                meta["skills"].append(new)
-                title, before, after = "Added goal", "", (f"{area} · " if area else "") + f"{label} · target {target}/5"
-            else:
+            check((old is None) == (action == "add"), "Add a new ID or revise an existing ID.")
+            check(old or key not in course.aliases, "This ID identifies earlier work. Choose another ID.")
+            new = dict(old or {}, id=key)
+            new.update({k:item[k] for k in ("chapter", "label", "description", "needs") if k in item})
+            new["label"] = clean(new.get("label"), "skill name", 240)
+            if "description" in new:
+                new["description"] = clean(new["description"], "mastery description", 800)
+            check(new.get("chapter") in course.titles, "Use an existing book chapter.")
+            new.setdefault("needs", [])
+            def describe(s):
+                return " · ".join(filter(None, (s["label"], s.get("description"),
+                    course.titles[s["chapter"]] if old and old["chapter"] != new["chapter"] else "")))
+            if old:
                 meta["skills"][meta["skills"].index(old)] = new
-                title = "Revised goal"
-                def describe(s):
-                    parts = [s["label"], f"target {s.get('target', default)}/5"]
-                    if s.get("area"):
-                        parts.insert(0, s["area"])
-                    if old["chapter"] != chapter:
-                        parts.append(course.titles[s["chapter"]])
-                    if old["needs"] != needs:
-                        parts.append("requires " + (", ".join(s["needs"]) or "no prerequisites"))
-                    return " · ".join(parts)
-                before, after = describe(old), describe(new)
+                title, before = "Revised skill", describe(old)
+            else:
+                meta["skills"].append(new)
+                title, before = "Added skill", ""
+            after = describe(new)
             skills[key] = new
         elif action in ("archive", "restore"):
-            check(old is not None, "Unknown goal.")
+            check(old, "Unknown skill.")
             inactive = action == "archive"
-            check(bool(old.get("archived")) != inactive, "The goal already has that status.")
+            check(bool(old.get("archived")) != inactive, "This skill already has that status.")
             old["archived"] = inactive
-            title, before, after = ("Archived goal" if inactive else "Restored goal"), "", old["label"]
+            title, before, after = ("Archived skill" if inactive else "Restored skill"), "", old["label"]
         else:
-            check(key in course.skills and not old.get("archived"), "Score an existing active goal.")
+            check(key in course.active() and not old.get("archived"), "Score an existing active skill.")
             check(old.get("modality") not in ("speech", "listening"), "Cannot assess audio from text.")
             points = item["points"]
-            check(type(points) is int and 0 <= points <= 5, "Invalid mastery score.")
-            stats = progress(key, [*course.events, event], today, initial=course.initial_scores.get(key, 0))
+            check(type(points) is int and 0 <= points <= 5, "Use a level from 0 to 5.")
+            stats = progress(key, course.events, today, initial=course.initial_scores.get(key, 0))
             previous = stats["level"]
-            if points > previous and points > stats["supported"]:
-                message = "The requested score needs more independent evidence."
-                if deferred is None:
-                    raise ValueError(message)
-                deferred.append(f"{old['label']} · Score unchanged. {message}")
-                continue
             if previous == points:
                 continue
             ratings[key] = points
@@ -101,5 +83,5 @@ def plan(course, event, updates, today, validate, deferred=None):
         if before != after:
             changes.append(dict(action=action, id=key, title=title, before=before, after=after, reason=reason))
     validate(meta, course.titles)
-    check(all(not skills[k].get("archived") for k in ratings), "Cannot score an archived goal.")
+    check(all(not skills[k].get("archived") for k in ratings), "Cannot score an archived skill.")
     return meta, ratings, changes

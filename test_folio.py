@@ -35,9 +35,7 @@ def turn(session, text="Would you like an example?", *actions):
 
 
 def evidence(task="Find the projection", **overrides):
-    return ("record_evidence", {**dict(criterion="normal", problem="project", task=task,
-                                     evidence="Justified by orthogonality.", level=4,
-                                     outcome="independent"), **overrides})
+    return ("update_skill", dict(skill="normal", evidence=task + " by orthogonality.") | overrides)
 
 
 def event(task, day=0, **kwargs):
@@ -68,7 +66,7 @@ class Scores(unittest.TestCase):
     def result(self, *events):
         return mastery.progress("normal", events, DAY)
 
-    def test_requires_distinct_tasks_and_recall(self):
+    def test_legacy_logs_replay_the_original_scores(self):
         first = event("Fit a line", recall=True)
         self.assertEqual(self.result(first, event(" fit A LINE? "))["level"], 0)
         self.assertEqual(self.result(event("A"), event("B"))["level"], 0)
@@ -77,27 +75,18 @@ class Scores(unittest.TestCase):
         self.assertEqual(self.result(first, event("B", level=5, teach=True))["level"], 4)
         self.assertEqual(self.result(first, event("B", teach=True, edge=True))["level"], 5)
 
-    def test_spaced_review_and_repair(self):
-        cases = [event("A", recall=True), event("B")]
-        for i, gap in [(0, 1), (1, 7), (8, 30), (38, 90)]:
-            if i:
-                cases.append(event(str(i), i))
-            self.assertEqual(self.result(*cases)["due"], (DAY + dt.timedelta(days=i+gap)).isoformat())
-        score = self.result(*cases, event("C", 128, outcome="missed"))
-        self.assertEqual((score["level"], score["best"], score["demonstrations"]), (3, 4, 0))
+    def test_explicit_judgment_survives_later_practice(self):
+        cases = [event("A", ratings={"normal": 4}), event("B", outcome="missed", ratings={})]
+        self.assertEqual(self.result(*cases)["level"], 4)
+        self.assertEqual(len(self.result(*cases)["checks"]), 2)
 
-    def test_mixed_assessment(self):
-        skills = {"normal": dict(needs=[]), "fit": dict(needs=["normal"])}
-        events = [event(t, skill=k, recall=True) for k in skills for t in "AB"]
-        def stage():
-            return mastery.overview(skills, events, DAY, 4)["mastery"]["stage"]
-        self.assertEqual(stage(), "final")
-        events.extend(event("Fresh", skill=k, phase="final") for k in skills)
-        self.assertEqual(stage(), "integration")
-        events.append(event("Mixed", phase="integration"))
-        self.assertEqual(stage(), "complete")
-        events.append(event("Repair", review=True, outcome="missed"))
-        self.assertEqual(stage(), "practice")
+    def test_no_exam_gate_or_prerequisite_lock(self):
+        skills = {"normal": dict(label="Geometry",needs=[]), "fit": dict(label="Inference",needs=["normal"])}
+        events = [event("Novel", skill="fit", ratings={"fit":5}, next_focus="fit")]
+        state = mastery.overview(skills, events, DAY)
+        self.assertEqual(state["mastery"]["goals"],1)
+        self.assertEqual(state["pick"],"fit")
+        self.assertNotIn("stage",state["mastery"])
 
 
 class CourseTests(unittest.TestCase):
@@ -118,10 +107,10 @@ class CourseTests(unittest.TestCase):
         s = f.Session(c)
         def run(action, **options):
             return s.run(dict(action=action, version=s.generation, **options))
-        a = dict(id="rhythm", area="Sight reading", label="Clap a new rhythm", target=4, needs=[])
-        b = dict(id="melody", area="Sight reading", label="Play an unfamiliar tune", target=5, needs=["rhythm"])
-        responses = iter([turn(s, "Does this cover your aim?", ("propose_curriculum", dict(criteria=[a]))),
-                          turn(s, "What about this?", ("propose_curriculum", dict(criteria=[a,b]))),
+        a = dict(id="rhythm",label="Interpret rhythm",description="Sight-read unfamiliar rhythms in context.")
+        b = dict(id="melody",label="Read a melody",description="Perform an unfamiliar tune independently.")
+        responses = iter([turn(s, "Does this cover your aim?", ("propose_curriculum", dict(skills=[a]))),
+                          turn(s, "What about this?", ("propose_curriculum", dict(skills=[a,b]))),
                           turn(s, "Let's start with a rhythm.")])
         with patch.object(s.tutor, "ask", side_effect=lambda payload:next(responses)(payload)) as ask:
             self.assertEqual(len(run("start")["plan"]), 1)
@@ -135,16 +124,16 @@ class CourseTests(unittest.TestCase):
         course = f.Course("music")
         self.assertFalse(course.events)
         self.assertNotIn("planning", course.meta)
-        self.assertEqual(course.skills["melody"]["target"], 5)
-        self.assertEqual(course.snapshot()["areas"][0]["criteria"], ["rhythm", "melody"])
+        self.assertEqual(course.skills["melody"]["description"], b["description"])
+        self.assertEqual([x["id"] for x in course.snapshot()["areas"]], ["rhythm","melody"])
 
     def test_invalid_map_preserves_config(self):
         f.new_course("science")
         s = f.Session(f.Course("science"))
-        item = dict(id="model", area="Modelling", label="Select a model", target=4, needs=["model"])
+        item = dict(id="bad id", label="Modelling", description="Select an appropriate model independently.")
         original = s.c.config.read_bytes()
-        with patch.object(s.tutor, "ask", side_effect=turn(s, "Here", ("propose_curriculum", dict(criteria=[item])))):
-            with self.assertRaisesRegex(ValueError, "Cyclic"):
+        with patch.object(s.tutor, "ask", side_effect=turn(s, "Here", ("propose_curriculum", dict(skills=[item])))):
+            with self.assertRaisesRegex(ValueError, "lowercase"):
                 s.run(dict(action="start", version=s.generation))
         self.assertEqual(original, s.c.config.read_bytes())
         self.assertIsNone(s.proposal)
@@ -155,14 +144,14 @@ class CourseTests(unittest.TestCase):
         c.record(reply("A", recall=True))
         c.record(reply("B", goal_updates=[change("score", points=4)]))
         area = c.snapshot()["areas"][0]
-        self.assertEqual((area["met"], area["level"], area["assessed"], area["ready"]), (1, 4, 1, False))
+        self.assertEqual((area["name"],area["level"],area["ready"]), ("Projection",4,False))
         c.record(reply(outcome="discussion", goal_updates=[
-            change("revise", area="Geometric reasoning", label="Justify orthogonality", chapter="projection", target=5)]))
+            change("revise", label="Geometric reasoning", chapter="projection")]))
         again = f.Course("calc")
         self.assertEqual(again.snapshot()["areas"][0]["name"], "Geometric reasoning")
         self.assertEqual(again.brief("normal")["areas"][0]["level"], 4)
         self.assertEqual(len(again.snapshot()["stats"]["normal"]["checks"]), 2)
-        self.assertFalse(again.snapshot()["areas"][0]["ready"])
+        self.assertNotIn("fitted",again.active())
         self.assertEqual(f.Session(again).tutor.course, again.root)
 
     def test_latex_delimiters(self):
@@ -227,8 +216,9 @@ class CourseTests(unittest.TestCase):
         brief = self.c.brief("normal")
         self.assertEqual(brief["current_chapter"]["id"], "projection")
         self.assertIn(brief["current_chapter"]["title"], brief["chapter_text"])
-        self.assertEqual(brief["latest_by_criterion"]["kernel"]["evidence"], "Needed a hint about rank.")
-        self.assertNotIn("normal", brief["latest_by_criterion"])
+        self.assertFalse(brief["skill"]["checks"])
+        result = f.Session(self.c).tools.call("inspect_learning", {"skill":"kernel"})
+        self.assertEqual(result["observations"][-1]["evidence"], "Needed a hint about rank.")
         tutor = f.Session(self.c).tutor.instructions
         for phrase in ("deep, lasting mastery", "### Mathematics", "project_instructions",
                        "reconstructs the key reasoning", "lasting reference", "weakest link"):
@@ -250,7 +240,7 @@ class CourseTests(unittest.TestCase):
         s = f.Session(self.c, interval=0)
         def run(action, **options):
             return s.run(dict(action=action, version=s.generation, **options))
-        responses = iter([turn(s), turn(s, "Let's compare coefficients.", evidence(signals=["recall"]),
+        responses = iter([turn(s), turn(s, "Let's compare coefficients.", evidence(),
                            ("update_plan",dict(focus="kernel", next_step="Compare coefficients."))),
                           turn(s, "Discuss the fitted vector."), turn(s)])
         with patch.object(s.tutor, "ask", side_effect=lambda payload:next(responses)(payload)) as ask:
@@ -273,7 +263,7 @@ class CourseTests(unittest.TestCase):
 
     def test_cannot_grade_speech_or_skip_to_final(self):
         self.c.record(reply(phase="final"))
-        self.assertEqual(self.c.events[-1]["phase"], "practice")
+        self.assertNotIn("phase", self.c.events[-1])
         self.c.skills["normal"]["modality"] = "speech"
         self.c.record(reply("Second", recall=True))
         self.assertEqual(self.c.events[-1]["outcome"], "discussion")
@@ -326,15 +316,14 @@ class CourseTests(unittest.TestCase):
         state = course.snapshot()
         self.assertEqual(state["pick"], "kernel")
         m = state["mastery"]
-        self.assertEqual((m["points"], m["maximum"], m["assessed"], m["total"], m["goals"]), (4, 5, 1, 4, 1))
+        self.assertEqual((m["points"], m["maximum"], m["assessed"], m["total"], m["goals"]), (4, 5, 1, 4, 0))
         normal = state["stats"]["normal"]
-        self.assertTrue(normal["ready"])
-        self.assertEqual((normal["checks"], normal["demonstrations"], normal["due"]), ([], 0, None))
+        self.assertFalse(normal["ready"])
+        self.assertEqual(normal["checks"], [])
         brief = course.brief("kernel")
-        self.assertEqual(brief["prior"], prior)
         self.assertEqual(brief["mastery"], m)
-        self.assertEqual(brief["skills"][0]["points"], 4)
-        self.assertEqual(brief["skills"][0]["increase_limit"], 4)
+        self.assertEqual(brief["areas"][0]["level"], 4)
+        self.assertNotIn("increase_limit", str(brief))
         self.assertFalse(course.events)
         course.record(reply(focus="fitted", outcome="discussion"))
         again = f.Session(f.Course("calc"))
@@ -358,24 +347,18 @@ class CourseTests(unittest.TestCase):
         (self.folder/"prior.json").write_text(f.encode(prior))
         (self.folder/"skill-map.json").write_text(f.encode({"Projection": ["normal", "fitted", "kernel"]}))
         course = f.Course("calc")
-        self.assertEqual(course.snapshot()["areas"][0]["level"], 2)
-        self.assertEqual(course.snapshot()["areas"][0]["assessed"], 2)
-        course.record(reply("First", recall=True))
-        with self.assertRaisesRegex(ValueError, "evidence"):
-            course.record(reply(outcome="discussion", goal_updates=[change("score", points=4)]))
-        self.assertEqual(course.snapshot()["mastery"]["points"], 5)
-        course.record(reply("Second", goal_updates=[change("score", points=4)]))
+        self.assertEqual(course.snapshot()["areas"][0]["level"],0)
+        self.assertEqual(len(course.snapshot()["stats"]["normal"]["diagnostic"]),2)
+        course.record(reply("Fresh argument",goal_updates=[change("score",points=4)]))
         state = f.Course("calc").snapshot()
-        self.assertEqual(state["stats"]["normal"]["checks"][-1]["change"], 1)
-        self.assertEqual(state["mastery"]["points"], 6)
-        self.assertEqual(state["mastery"]["maximum"], 10)
-        course.record(reply(outcome="discussion", goal_updates=[change("score", "fitted", points=0)]))
+        self.assertEqual(state["mastery"]["points"],4)
+        self.assertEqual(state["mastery"]["maximum"],5)
+        self.assertNotIn("fitted",state["stats"])
+        course.record(reply(outcome="discussion",goal_updates=[change("score","normal",points=0)]))
         state = f.Course("calc").snapshot()
-        self.assertEqual(state["stats"]["fitted"]["level"], 0)
-        self.assertEqual(state["mastery"]["points"], 4)
-        self.assertEqual(state["mastery"]["maximum"], 5)
-        self.assertEqual(state["areas"][0]["level"], 4)
-        self.assertFalse(state["areas"][0]["ready"])
+        self.assertEqual(state["mastery"]["assessed"],0)
+        self.assertEqual(len(state["stats"]["normal"]["checks"]),1)
+        self.assertEqual(len(state["stats"]["normal"]["judgments"]),2)
 
     def test_unassessed_and_archived_items_do_not_change_denominator(self):
         self.assertEqual(self.c.snapshot()["mastery"]["maximum"], 0)
@@ -391,12 +374,12 @@ class CourseTests(unittest.TestCase):
         self.c.record(reply("Fit one", recall=True))
         self.c.record(reply("Fit two"))
         self.assertEqual(self.c.snapshot()["stats"]["normal"]["level"], 0)
-        decision = ("update_mastery", dict(criterion="normal", points=4, reason="Two independent proofs."))
+        decision = ("update_skill", dict(skill="normal", points=4, evidence="Two independent proofs."))
         s = f.Session(self.c, interval=0)
         with patch.object(s.tutor, "ask", side_effect=turn(s, "Two independent proofs.",decision)) as ask:
             data = s.run(dict(action="goals", version=s.generation))
         self.assertTrue(ask.call_args.args[0]["review_goals"])
-        self.assertEqual(len(ask.call_args.args[0]["checks_by_goal"]["normal"]), 2)
+        self.assertEqual(len(ask.call_args.args[0]["review"]["normal"]["observations"]), 2)
         self.assertEqual(data["messages"][-1][2][0]["after"], "4/5")
         self.assertEqual(data["state"]["mastery"]["points"], 4)
         self.assertEqual(len(data["state"]["stats"]["normal"]["checks"]), 2)
@@ -410,13 +393,13 @@ class CourseTests(unittest.TestCase):
         s = f.Session(self.c, interval=0)
         def opening(payload):
             with self.assertRaises(ValueError):
-                s.tools.call("update_mastery",dict(criterion="normal",points=5,reason="Unsupported"))
+                s.tools.call("update_skill",dict(skill="normal",points=5,evidence="Unsupported"))
             return "Let's explore."
         with patch.object(s.tutor, "ask", side_effect=opening):
             s.run(dict(action="start", version=s.generation))
         self.assertEqual(len(self.c.events), 0)
-        with self.assertRaisesRegex(ValueError, "evidence"):
-            self.c.record(reply(outcome="discussion", goal_updates=[change("score", points=5)]))
+        with self.assertRaisesRegex(ValueError, "reason"):
+            self.c.record(reply(outcome="discussion", goal_updates=[change("score", points=5, reason="")]))
         self.assertEqual(self.c.snapshot()["mastery"]["points"], 0)
         with patch.object(s.tutor, "ask", return_value="The plan looks good."):
             result = s.run(dict(action="goals", version=s.generation))
@@ -426,7 +409,7 @@ class CourseTests(unittest.TestCase):
     def test_tutor_can_adapt_plan_and_keep_evidence(self):
         s = f.Session(self.c, interval=0)
         add = change("add", "contrast", label="Compare two solutions", chapter="projection", target=4)
-        update = ("update_goal", {k:v for k,v in add.items() if k != "points"})
+        update = ("update_goal", {k:v for k,v in add.items() if k in ("action","id","label","chapter","reason")})
         with patch.object(s.tutor, "ask", side_effect=turn(s, "Compare solutions.",update)) as ask:
             data = s.run(dict(action="turn", text="I'm confusing two ideas.", version=s.generation))
         self.assertFalse(ask.call_args.args[0]["review_goals"])
@@ -440,7 +423,7 @@ class CourseTests(unittest.TestCase):
         self.assertIn("contrast", [s["id"] for s in loaded.brief("normal")["archived"]])
         loaded.record(reply(outcome="discussion", goal_updates=[change("restore", "contrast")]))
         state = f.Course("calc").snapshot()
-        self.assertEqual(state["stats"]["contrast"]["target"], 5)
+        self.assertEqual(loaded.skills["contrast"]["label"],"Contrast distinct solutions")
         self.assertEqual(len(state["stats"]["contrast"]["checks"]), 1)
         self.assertEqual(len(state["updates"]), 4)
 
@@ -448,7 +431,7 @@ class CourseTests(unittest.TestCase):
         config = self.c.config.read_bytes()
         add = change("add", "contrast", label="Compare two fits", chapter="projection", target=4)
         for bad in [dict(add, id="loop", needs=["loop"]), dict(add, id="bad", chapter="invalid"),
-                    change("archive", "normal"), change("score", points=4)]:
+                    change("archive", "unknown"), change("score", points=6)]:
             with self.assertRaises(ValueError):
                 self.c.record(reply(goal_updates=[add, bad]))
             self.assertEqual(self.c.config.read_bytes(), config)

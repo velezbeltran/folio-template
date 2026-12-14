@@ -19,6 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer as HTTPServe
 
 import goals
 import learning
+import skill_memory
 import textbook as book
 from codex_session import Codex, MODEL, EFFORT
 import tutor_tools
@@ -108,16 +109,15 @@ def validate(course, titles):
     skills = {s["id"]:s for s in course["skills"]}
     require(skills and len(skills) == len(course["skills"]), "Empty or repeated skill ID")
     require(all(re.fullmatch(ANCHOR, k) for k in skills), "Use lowercase skill IDs with hyphens.")
-    require(all(type(x) is int and x in (4, 5) for x in
-                [course.get("target", 4), *(s.get("target", 4) for s in skills.values())]),
-            "Mastery targets must be 4 or 5.")
+    skill_memory.aliases(skills)
     active = [s for s in skills.values() if not s.get("archived")]
     require(active, "Keep at least one active goal.")
     require(len({s["label"].strip().casefold() for s in active}) == len(active),
             "Keep active goals distinct.")
     for item in skills.values():
-        if "area" in item:
-            goals.clean(item["area"], "skill name", 140)
+        goals.clean(item["label"], "skill name", 240)
+        if "description" in item:
+            goals.clean(item["description"], "mastery description", 800)
     done = set()
     def visit(key, visiting):
         require(key in skills, f"Missing prerequisite {key}")
@@ -125,10 +125,8 @@ def validate(course, titles):
         if key in done:
             return
         require(skills[key]["chapter"] in titles, f"Missing chapter for {key}")
-        for req in skills[key]["needs"]:
+        for req in skills[key].get("needs", []):
             visit(req, visiting | {key})
-            require(skills[key].get("archived") or not skills[req].get("archived"),
-                    "Revise dependent goals before archiving a prerequisite.")
         done.add(key)
     for key in skills:
         visit(key, set())
@@ -167,7 +165,7 @@ def new_course(name, *, source=None, title=None, goal=None):
                 require(not item.is_symlink(), "Keep template files inside their folder.")
                 shutil.copyfile(item, folder / item.relative_to(original))
         else:
-            meta = dict(title=title, goal=goal, target=4, edit_every=4, planning=True, outline=[],
+            meta = dict(title=title, goal=goal, skill_format=2, edit_every=4, planning=True, outline=[],
                         skills=[dict(id="explain", label="Agree on a skill map", chapter="start", needs=[])])
             (folder / "course.json").write_text(
                 json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -195,6 +193,8 @@ class Course:
         self.notation, self.paths, self.sources = book.load(self.root, migrate=migrate and not template)
         self.titles = book.index(self.sources)
         self.skills = validate(self.meta, self.titles)
+        self.aliases = skill_memory.aliases(self.skills)
+        self.notebook = skill_memory.Notebook(self)
         self.log = self.root / "history.jsonl"
         self.events = []
         self.prior = {}
@@ -202,12 +202,16 @@ class Course:
         if not template and prior.exists():
             require(not prior.is_symlink(), "Use a regular prior.json file.")
             self.prior = json.loads(read(prior))
-            require(self.prior.get("focus") in self.skills and self.prior.get("resume"),
+            require(self.prior.get("focus") in self.aliases and self.prior.get("resume"),
                     "Include a valid starting skill and a handoff in prior.json.")
             for key, item in self.prior.get("scores", {}).items():
-                require(key in self.skills and type(item["level"]) is int and 0 <= item["level"] <= 5
+                require(key in self.aliases and type(item["level"]) is int and 0 <= item["level"] <= 5
                         and item["evidence"].strip(), "Check the starting diagnostic.")
-        self.initial_scores = {k: item["level"] for k, item in self.prior.get("scores", {}).items()}
+        # Previous small assessments describe particular examples only.
+        self.initial = {k:v for k,v in self.prior.get("scores", {}).items()
+                        if k in self.skills and not self.skills[k].get("sources")}
+        self.initial.update(self.notebook.initial)
+        self.initial_scores = {k:v["level"] for k,v in self.initial.items()}
         if not template and self.log.exists():
             require(not self.log.is_symlink(), "Use a regular history file.")
             self.load_history(self.log)
@@ -228,26 +232,18 @@ class Course:
         self.project_instructions = text
 
     def read_config(self):
-        """Allow an existing course to acquire groups without rewriting live records."""
-        meta = json.loads(read(self.config))
-        path = self.root / "skill-map.json"
-        if path.exists():
-            require(not path.is_symlink(), "Use a regular skill-map.json file.")
-            by_id = {s["id"]: s for s in meta["skills"]}
-            seen = set()
-            for area, keys in json.loads(read(path)).items():
-                for key in keys:
-                    require(key in by_id and key not in seen, "Check IDs in skill-map.json.")
-                    by_id[key].setdefault("area", area)
-                    seen.add(key)
-        return meta
+        return skill_memory.broad_map(json.loads(read(self.config)), self.root / "skill-map.json")
+
+    def diagnostic(self, key):
+        return [dict(id=k, evidence=item["evidence"]) for k,item in self.prior.get("scores", {}).items()
+                if self.aliases.get(k) == key]
 
     def load_history(self, path):
         for number, line in enumerate(read(path).splitlines(), 1):
             if not line.strip():
                 continue
             try:
-                event = json.loads(line)
+                event = skill_memory.historical(json.loads(line), self.skills, self.aliases)
                 require(all(a["skill"] in self.skills and a["outcome"] in OUTCOMES for a in assessments(event)),
                         "Unknown skill or result.")
                 dt.date.fromisoformat(event["date"])
@@ -262,15 +258,14 @@ class Course:
 
     def snapshot(self, today=None):
         today = today or dt.date.today()
-        report = overview(self.skills, self.events, today, self.meta.get("target", 4), self.initial_scores)
-        if self.prior and report["mastery"]["stage"] == "practice":
-            if not any(e.get("ratings") for e in self.events) and not any(
-                    s["checks"] for s in report["stats"].values()):
-                focus = self.events[-1].get("next_focus") if self.events else None
-                if focus not in report["stats"]:
-                    focus = self.prior["focus"]
-                if focus in report["stats"]:
-                    report.update(pick=focus, why="Continue from the handoff and prior diagnostic.")
+        report = overview(self.skills, self.events, today, initial=self.initial_scores)
+        focus = self.aliases.get(self.prior.get("focus"))
+        if focus in self.active() and not self.events:
+            report.update(pick=focus, why="Continue from the starting assessment.")
+        for key, stat in report["stats"].items():
+            note = self.notebook.note(key)
+            stat.update(notes=note, revision=skill_memory.revision(note),
+                        initial=self.initial.get(key), diagnostic=self.diagnostic(key))
         updates = [dict(date=e["date"], changes=e["changes"]) for e in self.events if e.get("changes")]
         return dict(meta=self.meta, today=today.isoformat(), prior=self.prior, updates=updates[-20:],
                     chapters=[dict(id=k, title=v) for k, v in self.titles.items()],
@@ -278,62 +273,33 @@ class Course:
                                 self.prior.get("resume", "")), **report)
 
     def brief(self, skill):
+        """Expanded CLI reference for one skill."""
         state = self.snapshot()
-        related = [skill] + self.skills[skill]["needs"]
-        recent = [e for row in self.events for e in assessments(row) if e["skill"] in related]
-        checks = [e for e in recent if e["outcome"] != "discussion"]
-        # Include reasoning across the map even when today's chapter is on another branch.
-        latest = {}
-        for k, stat in state["stats"].items():
-            if stat["checks"]:
-                e = stat["checks"][-1]
-                latest[k] = {field: e.get(field) for field in
-                             ("date", "task", "outcome", "evidence", "level", "recall", "review")}
         chapter = self.skills[skill]["chapter"]
-        return dict(title=self.meta["title"], goal=self.meta["goal"], outline=self.meta["outline"][:20],
-                    project_instructions=self.project_instructions, latest_by_criterion=latest,
+        return dict(title=self.meta["title"], goal=self.meta["goal"], areas=state["areas"],
                     current_chapter=dict(id=chapter, title=self.titles[chapter]),
-                    areas=state["areas"], new_project=not self.events and not self.prior,
-                    conventions=self.notation[:3500], focus=skill, suggestion=state["pick"],
-                    rationale=state["why"], mastery=state["mastery"],
-                    chapters=state["chapters"], recent_updates=state["updates"][-3:],
+                    focus=skill, skill=state["stats"][skill], mastery=state["mastery"],
                     archived=[s for s in self.skills.values() if s.get("archived")],
-                    skills=[dict(s, points=state["stats"][k]["level"], target=state["stats"][k]["target"],
-                                 due=state["stats"][k]["review"],
-                                 demonstrations=state["stats"][k]["demonstrations"],
-                                 recall=state["stats"][k]["recalled"],
-                                 increase_limit=max(state["stats"][k]["level"], state["stats"][k]["supported"])) for k, s in self.active().items()],
-                    last_handoff=state["resume"], prior=self.prior, evidence=checks[-6:], recent=recent[-3:],
-                    chapter_text=self.sources[chapter][:12500],
-                    date=state["today"])
+                    chapter_text=self.sources[chapter], last_handoff=state["resume"])
 
-    def prepare(self, answer, *, review_goals=False, deferred=None):
+    def prepare(self, answer, *, review_goals=False):
         """Validate a turn against current evidence without writing anything."""
         require(not self.template and not self.log.is_symlink(), "Use a personal course and regular log.")
-        state = self.snapshot()["mastery"]
         seen = set()
 
         def checked(item):
             key = item["skill"]
             require(key in self.active() and key not in seen and item["outcome"] in OUTCOMES,
-                    "Use a distinct active criterion for each assessment.")
+                    "Use a distinct active skill for each observation.")
             seen.add(key)
-            require(type(item["level"]) is int and 0 <= item["level"] <= 5, "Invalid assessment level.")
-            a = {k: v[:650] if isinstance(v, str) else v for k, v in item.items()
-                 if k in ("skill","outcome","task","evidence","level","recall","teach","edge",
-                          "review","phase","problem")}
-            if a["outcome"] != "independent":
-                a.update(recall=False, teach=False, edge=False)
+            a = {k: v[:900] if isinstance(v, str) else v for k, v in item.items()
+                 if k in ("skill","outcome","task","evidence","problem")}
             if review_goals or self.skills[key].get("modality") in ("speech", "listening"):
                 a["outcome"] = "discussion"
             if a["outcome"] == "discussion":
-                a.update(level=0, task="", evidence="", recall=False, edge=False, teach=False,
-                         review=False, phase="practice")
+                a.update(task="", evidence="")
             else:
-                require(a["task"].strip() and a["evidence"].strip(), "Missing evidence.")
-            if (a["phase"] != state["stage"] or
-                    (a["phase"] == "final" and key not in state["remaining"])):
-                a["phase"] = "practice"
+                require(a["evidence"].strip(), "Missing evidence.")
             return a
 
         # Keep one event per exchange so secondary evidence cannot advance timers.
@@ -344,28 +310,36 @@ class Course:
             if name in answer:
                 e[name] = answer[name][:650]
         today = dt.date.today()
-        e.update(date=today.isoformat(), ratings={}, changes=[], review_goals=review_goals)
+        e.update(date=today.isoformat(), skill_format=2, ratings={}, changes=[], review_goals=review_goals)
         proposed = answer.get("goal_updates", [])
         meta = self.meta
         if proposed:
-            meta, e["ratings"], e["changes"] = goals.plan(self, e, proposed, today, validate, deferred)
+            meta, e["ratings"], e["changes"] = goals.plan(self, e, proposed, today, validate)
         skills = validate(meta, self.titles)
         active = [k for k, s in skills.items() if not s.get("archived")]
         e["next_focus"] = answer["focus"] if answer["focus"] in active else active[0]
         return e, meta, skills
 
-    def record(self, answer, *, review_goals=False, deferred=None):
+    def record(self, answer, *, review_goals=False, pages=None):
         if answer.get("goal_updates"):
             self.check_disk(self.sources)
-        e, meta, skills = self.prepare(answer, review_goals=review_goals, deferred=deferred)
+        e, meta, skills = self.prepare(answer, review_goals=review_goals)
         new_pdf = None
         if meta["goal"] != self.meta["goal"]:
             new_pdf = book.compile_pdf(self.root.name, meta, self.notation, self.sources)
+        pages = pages or {}
+        require(all(not skills[k].get("archived") for k in pages), "Cannot edit an archived skill.")
+        if pages:
+            e["revised_notes"] = list(pages)
         if meta != self.meta:
             self.check_disk(self.sources)
             previous = self.config.read_bytes()
-            book.atomic(self.config, json.dumps(meta, ensure_ascii=False, indent=2) + "\n")
+        old_pages = self.notebook.replace(pages)
+        wrote_config = False
         try:
+            if meta != self.meta:
+                book.atomic(self.config, json.dumps(meta, ensure_ascii=False, indent=2) + "\n")
+                wrote_config = True
             with self.log.open("ab+") as out:
                 size = out.tell()
                 try:
@@ -380,11 +354,13 @@ class Course:
                     out.truncate(size)
                     raise
         except Exception:
-            if meta != self.meta:
+            self.notebook.restore(old_pages)
+            if wrote_config:
                 book.atomic(self.config, previous)
             raise
         self.events.append(e)
         self.meta, self.skills = meta, skills
+        self.aliases = skill_memory.aliases(skills)
         return e, new_pdf
 
     def check_disk(self, expected):
@@ -409,20 +385,20 @@ def context(session, opening, review, text):
     state = c.snapshot()
     chapter = c.skills[focus]["chapter"]
     notes = session.memory.status()
-    mastery = state["mastery"]
+    page = state["stats"][focus]
     current = dict(learner=text)
     fresh = opening or tutor.thread is None or tutor.compacted or review
     tutor.compacted = False
     book_status = session.editor.status()
     book_revision = (book_status["revision"], book_status["message"])
-    version = (focus, notes["revision"], c.project_instructions, book_revision,
-               len(state["updates"]), state["today"])
+    version = (focus, notes["context_id"], c.project_instructions, book_revision,
+               len(state["updates"]), state["today"], page["revision"])
     old = session.sent
     if fresh or old != version or session.receipt:
         current.update(focus=focus, date=state["today"], opening=opening, review_goals=review)
     if fresh or old is None or old[2] != c.project_instructions:
         current["project_instructions"] = c.project_instructions
-    if fresh or old is None or old[1] != notes["revision"]:
+    if fresh or old is None or old[1] != notes["context_id"]:
         current.update(learner_notes=notes["learner"], priorities=notes["plan"],
                        recent_observations=notes["updates"])
     if fresh or old is None or old[3] != book_revision:
@@ -430,16 +406,13 @@ def context(session, opening, review, text):
         if book_status["message"] and not book_status["busy"]:
             current["book_update"] = book_status["message"][:400]
     if fresh or old != version or session.receipt:
-        keys = [focus, *c.skills[focus]["needs"]]
         current.update(current_chapter=dict(id=chapter, title=c.titles[chapter]),
-                       mastery={k:mastery[k] for k in ("points","maximum","assessed","goals","total","stage")},
-                       relevant=[dict(c.skills[k], points=state["stats"][k]["level"],
-                           target=state["stats"][k]["target"],
-                           prior=c.prior.get("scores",{}).get(k),
-                           recent=state["stats"][k]["checks"][-2:]) for k in keys],
-                       due=[k for k,v in state["stats"].items() if v["review"]])
-        if mastery["stage"]=="final":
-            current["remaining"] = mastery["remaining"]
+                       current_skill=dict(id=focus, name=c.skills[focus]["label"],
+                                          description=c.skills[focus].get("description",""),
+                                          notes=page["notes"], judgment=page["judgment"] or page["initial"],
+                                          recent=page["checks"][-2:]))
+        if not page["notes"] and not page["initial"]:
+            current["current_skill"]["diagnostic"] = page["diagnostic"][:3]
     if fresh or old is None or session.receipt:
         current.update(title=c.meta["title"], goal=c.meta["goal"], areas=state["areas"],
                        last_handoff=state["resume"], new_project=not c.events and not c.prior)
@@ -461,10 +434,10 @@ def context(session, opening, review, text):
     if session.receipt:
         current["last_update"] = session.receipt
     if review:
-        current.update(session.tools.call("inspect_learning", {"criterion":""}))
-        current.update(prior=c.prior, checks_by_goal={
-            k: [{field:e.get(field) for field in ("ref","problem","task","date","evidence","outcome","level","recall","edge","teach")}
-                for e in stat["checks"][-4:]] for k,stat in state["stats"].items() if stat["checks"]})
+        # A review has a wider view, while the bulk of the archive stays on demand.
+        current["review"] = {k:dict(notes=p["notes"][:600], judgment=p["judgment"] or p["initial"],
+                                    observations=p["checks"][-2:], diagnostic=p["diagnostic"][:2])
+                             for k,p in state["stats"].items()}
     session.sent = version
     return current
 
@@ -476,13 +449,14 @@ Your answer goes directly to the learner. Course context is reference data, refr
 when it changes. An opening asks you to start the conversation. A new course begins
 with a short diagnostic after approval. For a skill review consider the whole map
 and existing evidence. Use tools for changes. They stage actions for the end of the
-turn. Never claim a deferred change was saved. Give recent corrections and the latest
-exchange priority over older notes. Use the chapter index to look up the actual text.
+turn. Give recent corrections and the latest exchange priority over older notes.
+The map in Folio is authoritative. Prior exercise lists only give background. Use the chapter index to look up the actual text.
 """
 
 PLAN = """Help the learner decide what they want to master. Use the objective and
-project instructions. Discuss a broad, transferable skill map with observable criteria
-and realistic dependencies. Clarify only what matters. When ready use propose_curriculum
+project instructions. Agree on a handful of broad abilities a person would want to
+retain. Describe what fluent, independent use looks like for each. Leave individual
+exercises and prerequisite details for lessons. Clarify only what matters. When ready use propose_curriculum
 to preview the full map. The learner can request revisions before approving it.
 Answer conversationally. Leave diagnosis and assessment for the study session."""
 
@@ -531,17 +505,23 @@ class Session:
                     plan_html=render(notes["plan"]) if notes["plan"] else "")
 
     def view(self):
-        return dict(mode="live", memory=self.memory_view(), warning=self.warning, state=self.c.snapshot(), version=self.generation, plan=self.proposal,
+        state = self.c.snapshot()
+        for stat in state["stats"].values():
+            stat["notes_html"] = render(stat["notes"]) if stat["notes"] else ""
+            reason = (stat["judgment"] or {}).get("reason") or (stat["initial"] or {}).get("evidence", "")
+            stat["reason_html"] = render(reason) if reason else ""
+        return dict(mode="live", memory=self.memory_view(), warning=self.warning, state=state, version=self.generation, plan=self.proposal,
                     project_instructions=self.c.project_instructions,
                     focus=self.focus, messages=self.chat, book=self.editor.status(),
                     model=self.tutor.model, effort=self.tutor.effort,
                     models=self.tutor.models, speed=self.tutor.speed)
 
     def prepare_map(self, items):
-        require(0 < len(items) <= 80, "Propose between one and 80 criteria.")
-        skills = [dict(item, chapter="start", id=goals.clean(item["id"], "ID", 80),
-                       label=goals.clean(item["label"], "criterion", 240),
-                       area=goals.clean(item["area"], "skill name", 140)) for item in items]
+        require(0 < len(items) <= 80, "Propose a small map of broad skills.")
+        skills = [dict(chapter="start", needs=[], id=goals.clean(item["id"], "ID", 80),
+                       label=goals.clean(item["label"], "skill name", 240),
+                       description=goals.clean(item["description"], "mastery description", 800))
+                  for item in items]
         validate(dict(self.c.meta, skills=skills), self.c.titles)
         return skills
 
@@ -564,11 +544,12 @@ class Session:
         require(self.proposal and not c.events and not c.prior, "Review a new map first.")
         c.check_disk(c.sources)
         require(not c.log.read_text().strip(), "The course already has study evidence.")
-        meta = dict(c.meta, skills=self.proposal, outline=list(dict.fromkeys(x["area"] for x in self.proposal)))
+        meta = dict(c.meta, skills=self.proposal, outline=[x["label"] for x in self.proposal])
         del meta["planning"]
         skills = validate(meta, c.titles)
         book.atomic(c.config, json.dumps(meta, ensure_ascii=False, indent=2) + "\n")
         c.meta, c.skills = meta, skills
+        c.aliases = skill_memory.aliases(skills)
         self.proposal = None
         self.focus = self.resume_focus()
         self.chat.clear()
@@ -600,17 +581,14 @@ class Session:
             learner = render(text)
             ref = learning.new_id()
             record = dict(self.tools.event(), ref=ref, transcript=self.memory.session)
-            deferred = []
-            with self.editor.lock:
-                event, pdf = self.c.record(record, review_goals=review_goals, deferred=deferred)
+            with self.editor.lock, self.memory.edit():
+                event, pdf = self.c.record(record, review_goals=review_goals, pages=self.tools.pages)
                 if pdf is not None:
                     self.editor.refresh_goal(pdf)
-            if deferred:
-                details["deferred"] = " ".join(deferred)
             changes = event["changes"]
-            if changes or deferred:
-                self.receipt = dict(saved=changes, deferred=deferred)
-            if self.tools.note or self.tools.priority:
+            if changes or self.tools.pages or self.tools.checks:
+                self.receipt = dict(saved=changes, notes=list(self.tools.pages), evidence=list(self.tools.checks))
+            if self.tools.note or self.tools.priority or self.tools.pages or self.tools.checks:
                 details["memory"] = True
             self.focus = event["next_focus"]
             self.chat.append(["You", learner])
@@ -665,6 +643,16 @@ class Session:
             self.memory.begin()
             self.generation = secrets.token_hex(10)
             return self.view()
+        if action == "skill-note":
+            key = data.get("skill")
+            require(isinstance(key, str) and key in self.c.active(), "Choose an active skill.")
+            text = skill_memory.validate_note(data.get("notes"))
+            with self.editor.lock, self.memory.edit():
+                self.c.notebook.replace({key:(text, data.get("revision"))})
+            self.receipt = self.receipt or {}
+            self.receipt.setdefault("learner_corrections", {})[key] = text
+            self.generation = secrets.token_hex(10)
+            return self.view()
         if action == "notes":
             require(type(data.get("save")) is bool and type(data.get("auto")) is bool, "Invalid memory preferences.")
             self.memory.write(data.get("learner"),data.get("plan"),data.get("memory_revision"),
@@ -704,7 +692,7 @@ class Session:
         elif action == "turn":
             self.converse(data["text"].strip())
         elif action == "goals":
-            self.converse("Review my broad skills, mastery criteria, targets and evidence. Update what needs changing "
+            self.converse("Review my broad skills and the work I have shown. Revise any notes or judgments that need it "
                           "and explain your decision.", review_goals=True)
         elif action == "focus":
             key = data["skill"]

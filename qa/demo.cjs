@@ -6,7 +6,7 @@ const html = fs.readFileSync("dist/demo/index.html", "utf8");
 const code = html.match(/<script>([\s\S]+)<\/script>/)[1];
 const data = JSON.parse(code.match(/const D=(.+);/)[1]);
 
-function page(source, fetch) {
+function page(source, fetch, hash = "") {
   const elements = {}, listeners = {};
   const get = (id) => elements[id] ??= {
     querySelectorAll(){return [];}, focus(){}, scrollIntoView(){}, showModal(){}, close(){},
@@ -15,7 +15,7 @@ function page(source, fetch) {
   const ctx = {
     document: {getElementById: get, body: {classList: {toggle(){}}},
       addEventListener: (name, fn) => listeners[name] = fn},
-    window: {scrollTo(){}}, location: {pathname: "/test"},
+    window: {scrollTo(){}}, location: {pathname: "/test",hash},
     clearTimeout, setTimeout, fetch
   };
   vm.runInNewContext(source, ctx);
@@ -34,28 +34,34 @@ async function main() {
   assert.match(demo.content(), /iframe.*least-squares\.pdf/);
   assert.equal(fs.readFileSync("dist/demo/least-squares.pdf").subarray(0, 4).toString(), "%PDF");
   demo.act("progress");
-  assert.match(demo.content(), /2 of 4 criteria assessed/);
-  assert.match(demo.content(), /<strong>8<\/strong> \/ 10/);
+  assert.match(demo.content(), /2 of 4 skills assessed/);
+  assert.match(demo.content(), /<strong>8<\/strong> points/);
 
   Object.assign(data, {mode: "live", version: "1", messages: []});
-  data.state.prior = {scores: {kernel: {level: 3, evidence: "Previous attempt"}}};
+  data.state.stats.kernel.initial = {level: 3, evidence: "Previous attempt"};
   const baseline = JSON.parse(JSON.stringify(data));
   Object.assign(baseline.state.mastery, {points: 11, maximum: 15, assessed: 3});
-  baseline.state.prior.scores.kernel.next_check = "Try <another> case";
+  baseline.state.stats.kernel.notes = "Try <another> case";
   Object.assign(baseline.state.stats.kernel, {level: 3, status: "Solve with help", checks: []});
   const sample = () => page(code.replace(/const D=.+;/, () => "const D=" + JSON.stringify({...baseline, mode:"demo"}) + ";"));
   const placed = sample();
   placed.act("progress");
   assert.match(placed.content(), /<strong>3\/5<\/strong>/);
   assert.match(placed.content(), /Try &lt;another&gt; case/);
-  assert.match(placed.content(), /3 of 4 criteria assessed/);
-  assert.match(placed.content(), /<strong>11<\/strong> \/ 15/);
+  assert.match(placed.content(), /3 of 4 skills assessed/);
+  assert.match(placed.content(), /<strong>11<\/strong> points/);
   assert.doesNotMatch(placed.content(), /provisional|verified here/i);
   Object.assign(baseline.state.mastery, {points: 0, maximum: 0, assessed: 0});
   const fresh = sample();
   fresh.act("progress");
-  assert.match(fresh.content(), /No scores yet/);
+  assert.match(fresh.content(), /0 of 4 skills assessed/);
   assert.doesNotMatch(fresh.content(), /max="0"|0 \/ 0/);
+  assert.equal((placed.content().match(/class="skill-row"/g)||[]).length,4);
+  assert.doesNotMatch(placed.content(), /criterion|criteria|unlock|demonstration/i);
+  assert.ok(placed.content().indexOf("skill-list") < placed.content().indexOf("Goal and scoring"));
+  const direct = page(code.replace(/const D=.+;/, () => "const D=" + JSON.stringify(data) + ";"),
+    () => {throw new Error("Unexpected tutor turn on Progress");}, "#progress");
+  assert.match(direct.content(), /class="skill-list"/);
   const calls = [];
   const live = page(code.replace(/const D=.+;/, () => "const D=" + JSON.stringify(data) + ";"),
     async (_, {body}) => {
@@ -136,7 +142,10 @@ async function main() {
     async (_, {body}) => {
       const req = JSON.parse(body);
       let res = notesData;
-      if (req.action === "history") {
+      if (req.action === "skill-note") {
+        assert.equal(req.skill,"kernel");
+        notesData.state.stats.kernel.notes = req.notes;
+      } else if (req.action === "history") {
         res = {matches:[{id:"test",at:"2026-01-01",excerpt:"<test>",ref:"1"}]};
       } else if (req.action === "transcript") {
         assert.equal(req.id,"test");
@@ -151,6 +160,11 @@ async function main() {
       return {ok:true,json:async()=>res};
     });
   notes.act("progress");
+  notes.act("skill-note/kernel");
+  notes.get("skill-text").value = "Use a rank example";
+  await notes.act("save-skill");
+  assert.match(notes.content(), /Use a rank example/);
+  assert.equal(notes.get("skill-kernel").open, true);
   assert.match(notes.content(), /Test again/);
   notes.act("notes");
   assert.equal(notes.get("learner-text").value,"Reasoning");

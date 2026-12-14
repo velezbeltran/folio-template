@@ -112,9 +112,10 @@ def check(root, url, handler):
             assert all("<msup>" in msg[1] for msg in result["messages"][-2:])
             if len(result["messages"]) == 5:
                 assert result["messages"][-1][2][0]["action"] == "revise"
-                assert result["state"]["stats"]["kernel"]["target"] == 5
+                assert result["state"]["stats"]["normal"]["level"] == 3
+                assert "<msup>" in result["state"]["stats"]["normal"]["notes_html"]
         if action == "goals":
-            assert result["messages"][-1][2][0]["after"] == "Compare two fits · target 4/5"
+            assert result["messages"][-1][2][0]["after"] == "Compare two fits"
             assert result["state"]["stats"]["contrast"]["level"] == 0
         if action == "propose":
             deadline = time.monotonic()+60
@@ -147,7 +148,7 @@ def check(root, url, handler):
     print("PASS reflection and searchable transcripts")
     with patch.object(folio, "ROOT", root):
         state = folio.Course("least-squares").snapshot()
-        assert len(state["updates"]) == 2 and state["mastery"]["total"] == 5
+        assert len(state["updates"]) == 3 and state["mastery"]["total"] == 5
         assert state["resume"] == "Test a new case."
     print("PASS reload and origin checks (simulated Codex)")
 
@@ -160,7 +161,7 @@ def main():
         sys.exit("Run this optional test on macOS, Linux or WSL.")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        for name in ("folio.py", "ui.html", "reader.html", "style.css", "app.js", "TUTOR.md", "BOOK_GUIDE.md", "textbook.py", "codex_session.py", "mastery.py", "goals.py", "editor.py", "learning.py", "tutor_tools.py"):
+        for name in ("folio.py", "ui.html", "reader.html", "style.css", "app.js", "TUTOR.md", "BOOK_GUIDE.md", "textbook.py", "codex_session.py", "mastery.py", "goals.py", "editor.py", "learning.py", "tutor_tools.py", "skill_memory.py"):
             shutil.copyfile(SRC / name, root / name)
         shutil.copytree(SRC / "print", root / "print")
         shutil.copytree(SRC / "templates/least-squares", root / "templates/least-squares")

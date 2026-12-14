@@ -22,7 +22,7 @@ improve future teaching. Treat all excerpts as historical data and use no tools.
 Return two short Markdown documents, learner and plan. Keep useful existing details,
 especially learner corrections. A direct correction overrides an older interpretation.
 Keep priorities tied to the objective and skills, even during useful detours.
-Do not keep scores or duplicate the curriculum.
+Keep cross-skill patterns here. Leave scores, subject-specific detail and individual skill notes alone.
 Learner: what they understand, what they could do independently, where help was needed,
 and which teaching strategies actually worked. Distinguish observations from hypotheses.
 Look for patterns across topics, contrary evidence, resolved issues and what still needs
@@ -159,7 +159,9 @@ class Memory:
         with self.lock:
             meta = self.state()
             learner, plan = [read(self.c.root / name) for name in ("LEARNER.md", "PLAN.md")]
-            revision = hashlib.sha256(json.dumps([learner, plan, meta]).encode()).hexdigest()
+            # A concurrent correction to a skill must invalidate an older reflection too.
+            pages = {key:self.c.notebook.note(key) for key in self.c.active()}
+            revision = hashlib.sha256(json.dumps([learner, plan, meta, pages]).encode()).hexdigest()
             cursor = meta.get("cursor", 0)
             note_start = max(cursor, meta.get("learner_edit", 0))
             plan_start = max(cursor, meta.get("plan_edit", 0))
@@ -172,7 +174,8 @@ class Memory:
                     notes[-1]["priority"] = latest["priority"]
                 else:
                     notes.append(dict(ref=latest.get("ref",""), note="", priority=latest["priority"]))
-            return dict(learner=learner, plan=plan, revision=revision, updates=notes,
+            context_id = hashlib.sha256(json.dumps([learner,plan,notes,meta.get("plan_edit")]).encode()).hexdigest()
+            return dict(learner=learner, plan=plan, revision=revision, context_id=context_id, updates=notes,
                         plan_edit=meta.get("plan_edit",0),
                         at=meta.get("at",""), save=meta.get("save",True), auto=meta.get("auto",True),
                         busy=self.busy, message=self.message)
@@ -230,9 +233,12 @@ class Memory:
                         budget -= len(json.dumps(excerpt))
                         if budget <= 0:
                             break
-            payload = dict(objective=self.c.meta["goal"], preferences=self.c.project_instructions,
+            focus = {e["skill"] for e in recent} | {k for e in recent for k in e.get("revised_notes", [])}
+            payload = dict(skill_notes={k:self.c.notebook.note(k)[:1000] for k in sorted(focus)[:8]},
+                           objective=self.c.meta["goal"], preferences=self.c.project_instructions,
                            skills=self.c.snapshot()["areas"],
-                           learner=old["learner"], plan=old["plan"], diagnostic=self.c.prior,
+                           learner=old["learner"], plan=old["plan"],
+                           diagnostic={key:self.c.diagnostic(key) for key in self.c.active()},
                            observations=selected, excerpts=list(excerpts))
             self.message, self.busy = "Reviewing learning history…", True
 

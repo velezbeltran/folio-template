@@ -26,6 +26,17 @@
     <div id="reader-actions"></div>
   </section>
 </div>
+<dialog id="skill-dialog" aria-labelledby="skill-heading">
+  <h2 id="skill-heading"></h2>
+  <label for="skill-text">Skill notes</label>
+  <p class="quiet">Correct an impression, add a useful example or leave an open question. You can use Markdown and LaTeX. Editing notes leaves your rating and earlier work intact.</p>
+  <textarea id="skill-text" rows="12" maxlength="3000"></textarea>
+  <div id="skill-error" role="alert"></div>
+  <div class="settings-actions">
+    <button data-do="cancel-skill">Cancel</button>
+    <button id="save-skill" data-do="save-skill" class="primary">Save notes</button>
+  </div>
+</dialog>
 <dialog id="notes-dialog" aria-labelledby="notes-title">
   <h2 id="notes-title">Tutor notes</h2>
   <p class="quiet">Changing the plan replaces the suggested next step. Changing the notes supersedes recent observations. The tutor sees your corrections on the next turn. Your evidence stays intact.</p>

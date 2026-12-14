@@ -36,8 +36,8 @@ The [course tools](tutor_tools.py) let the tutor act when it needs to.
 |---|---|
 | `inspect_learning`, `search_history`, `consult_book` | Look up evidence, previous conversations and the actual manuscript. |
 | `update_learner_model`, `update_plan` | Leave an observation or a next step, with a link back to the exchange. |
-| `record_evidence` | Record the learner's work and assistance. A single solution can provide evidence for several criteria while counting as one exchange. |
-| `update_mastery`, `update_goal` | Propose a rating or a change to the curriculum. Folio checks the proposals against the same rules used to calculate Progress. |
+| `update_skill` | Revise one skill’s notes, save an observation or change the tutor's rating with a reason. |
+| `update_goal` | Add, revise, archive or restore a broad skill or revise the course objective. |
 | `request_reflection` | Have a separate session review the evidence and reconcile the notes. |
 | `request_book_revision` | Flag an improvement for a scheduled review or request a draft for the learner. |
 
@@ -51,7 +51,9 @@ Open **Progress → Tutor notes** to read your priorities, recent observations a
 
 **Session → Conversations** lets you search or delete saved exchanges. Folio saves completed study turns locally in `conversations/` by default. You can stop saving new transcripts independently under **Edit notes**. Deleting a transcript closes the live chat. It preserves assessments, teaching notes, the manuscript and any source documents. Correct notes separately when necessary.
 
-The tutor receives a compact opening brief and changes as the conversation continues. It can inspect evidence, search earlier exchanges, read a chapter, leave an observation or request a draft. Folio commits observations after a successful reply. Retries share a problem ID. An independent solution can supersede a hinted attempt without counting as a second problem. If a score increase lacks support, Folio keeps the work and explains why the increase was deferred.
+**Progress** opens with the broad skill map. Expand a skill to see why it has its rating, read the tutor's notes or choose **Study this skill**. **Edit notes** lets you correct the tutor's understanding. An edit reaches the tutor on the next turn and leaves your rating unchanged. The current page lives in `skills/<id>.md`. Keep these pages in the private course folder. An empty skill needs no file.
+
+The tutor receives a compact index and the page for the current skill. It can retrieve any other page, the reasoning behind a judgment and relevant prior work on demand. The general notes describe patterns across skills. The plan holds current priorities. Reflection can revise those two documents only. The textbook editor can use relevant notes to decide what to explain without including personal details in the manuscript.
 
 ## Make your own course
 
@@ -64,11 +66,11 @@ python3 folio.py check my-course
 python3 folio.py study my-course --open
 ```
 
-On first opening a blank course, describe your intended use and refine the proposed map in chat. **Accept map and begin** saves the criteria, prerequisite links and targets, then starts placement. Planning earns no points. Until acceptance the proposal lives in the running session. Templates already have a map.
+On first opening a blank course, describe your intended use and refine the proposed map in chat. **Accept map and begin** saves the broad skills, then starts placement. Planning earns no points. Until acceptance the proposal lives in the running session. Templates already have a map.
 
-Each broad skill has one or more observable criteria. Each entry in the `skills` array in `course.json` stores an `area` (the broad skill), a `label` (one criterion), an ID, prerequisites and a chapter label. Entries without an area stand alone. For an existing course you can supply initial groupings in an optional `skill-map.json` such as `{"Interpreting a model": ["normal","fitted"]}`. Existing area fields take precedence. Progress shows each skill with its criteria and evidence. A skill meets its target when every criterion meets its own target. Its displayed level is the lowest score among its assessed criteria. Coverage shows how many criteria have a score. Each scored criterion contributes up to five points. Unassessed criteria stay out of the points total until scored.
+Each skill in `course.json` has an ID, a broad `label`, a related `chapter` and optionally a `description` of what mastery means. A single ability can span many topics. Earlier courses with `area` groups or a `skill-map.json` file open as one skill per group, using its first active ID. The old examples, chapter references and observations stay accessible. The original config stays intact until you revise the map. That revision preserves the old rows as source material, so subsequent changes and restarts keep the same IDs.
 
-Blank courses start with a single chapter. To expand the manuscript, add chapters and assign criteria to them in `course.json`. Define notation in `conventions.tex`. Add numbered LaTeX files under `book/`. Begin each file with `\chapter{Title}\label{chapter-id}` and give each section a stable label. Older section-based chapters are promoted automatically in memory. See the [book guidelines](BOOK_GUIDE.md) for the writing and proof standards. Back up the entire personal directory, including hidden revision files.
+Blank courses start with a single chapter. To expand the manuscript, add chapters and associate skills with them in `course.json`. Define notation in `conventions.tex`. Add numbered LaTeX files under `book/`. Begin each file with `\chapter{Title}\label{chapter-id}` and give each section a stable label. Older section-based chapters are promoted automatically in memory. See the [book guidelines](BOOK_GUIDE.md) for the writing and proof standards. Back up the entire personal directory, including hidden revision files.
 
 For a previous conversation, add an optional `prior.json` in the personal course. Use the current skill IDs and explain the reasoning behind each starting rating. For example,
 
@@ -82,7 +84,7 @@ For a previous conversation, add an optional `prior.json` in the personal course
 }
 ```
 
-The diagnostic supplies the starting scores and informs the first suggestion. Each later score replaces the earlier one for that criterion. Original evidence stays available in Progress. A discussion or a new check alone leaves the current score unchanged. Use `python3 folio.py brief my-course` to inspect the current teaching context.
+A prior rating starts a standalone skill. For a newly grouped skill the older judgments remain evidence about particular examples. Use **Review skills** for a fresh judgment of the whole ability, or provide a private `skills/initial.json` containing an object keyed by broad skill ID, each with `level` and `evidence` as in the scores above. A later explicit judgment supersedes the starting assessment. Use `python3 folio.py brief my-course` to inspect the opening context.
 
 ## Project instructions
 
@@ -98,17 +100,15 @@ Use `--edit-every 8` for a longer interval or `--edit-every 0` for manual update
 
 ## Updating goals
 
-Use **Review skills** on Study or Progress to ask the tutor to review the whole plan. You can also type a specific request in chat, such as “Add a goal about interpreting residuals” or “Raise my target for projections to 5.” The tutor can initiate a change when your work reveals a persistent gap or demonstrates a new level. There is no schedule for goal changes.
+Use **Review skills** in Study or Progress to ask the tutor to review the map and existing work. You can also ask for specific edits in chat. The tutor can initiate changes when it finds a real gap in the curriculum or its judgment changes. There is no schedule for changing goals or ratings.
 
-The tutor explains its decision in chat. A confirmation under the reply shows each saved change and its reason. Progress updates immediately and retains the last 20 sets of changes under **Recent skill changes**. If the plan still fits, the tutor can leave it unchanged. Ask the tutor to archive or restore a goal to keep its evidence.
-
-The app stores the course objective, active and archived skills, targets and prerequisites in `course.json`. It saves decisions and observed work in `history.jsonl`. A new observation alone cannot change a score. Python checks the tutor's explicit decisions against the evidence rules below. Older records keep the scoring method that applied when they were saved. The book editor has its own schedule. Clicking **Review skills** neither earns credit nor advances that schedule.
+Folio stores the curriculum in `course.json` and the reasons for rating changes in `history.jsonl`. The tutor explains material changes. Progress shows the last 20 sets of changes and the history of each skill. Archiving a skill preserves its evidence. Reviewing skills does not advance the textbook schedule.
 
 ## Mastery
 
-Folio adapts the [Socratic Tutor rubric](https://github.com/janestreet/agent_skills/blob/master/socratic-tutor/SKILL.md). Each criterion carries 0–5 points. Levels are unassessed, recognition, following an argument, solving with help, solving independently, and teaching with edge cases.
+A skill has one current rating. The points total sums the ratings. The number of skills assessed and the number mastered are shown separately. Unassessed skills have no grade. The scale runs from 1 (introduced), through 2 (developing), 3 (working with guidance) and 4 (independent transfer) to 5 (mastery). At mastery the learner can reason from first principles, handle new situations and explain the limits of an argument.
 
-Increasing a score requires two distinct demonstrations, including unaided recall. Help caps a demonstration at 3. For level 4 the tutor looks for two independent demonstrations showing intuition, reconstruction and transfer to a new case. At level 5 the learner also teaches the idea, connects it to other concepts and justifies what changes when an assumption fails. The tutor judges depth from the reasoning shown. The app checks the minimum evidence for a score change. Discussion earns no points. A missed review can lower the score. The review intervals progress through 1, 7, 30 and 90 days. New plans propose 5 for core ideas and 4 for supporting skills. Existing targets remain in effect until explicitly revised. After all targets are met, a fresh check of each criterion and one integrated problem complete the assessment.
+The tutor judges the whole body of work and can revise a rating in either direction. Exercises, hints and notes never move the score automatically. A single substantial proof may change the judgment of several skills. The app validates IDs, levels and a reason for every change. It does not impose an exercise count, a recall flag or a mandatory sequence of tests. Earlier records keep their history.
 
 ## Development
 

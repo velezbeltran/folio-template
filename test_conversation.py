@@ -9,7 +9,7 @@ from test_folio import turn, evidence
 
 NOTE = ("update_learner_model", dict(note="Needs practice bounding $x^2$."))
 PLAN = ("update_plan", dict(focus="kernel", next_step="Revisit the kernel proof."))
-SCORE = ("update_mastery", dict(criterion="normal",points=4,reason="Two independent proofs."))
+SCORE = ("update_skill", dict(skill="normal",points=4,evidence="Two independent proofs."))
 
 
 class Conversation(unittest.TestCase):
@@ -57,9 +57,9 @@ class Conversation(unittest.TestCase):
 
     def test_one_proof_two_skills_and_a_single_exchange(self):
         for n in (1,2):
-            a = evidence(f"Proof {n}",problem=f"p-{n}",signals=["recall"])
-            b = evidence(f"Proof {n}",problem=f"p-{n}",criterion="fitted",signals=["recall"])
-            decisions = [SCORE, ("update_mastery",dict(SCORE[1],criterion="fitted"))] if n==2 else []
+            a = evidence(f"Proof {n}")
+            b = evidence(f"Proof {n}",skill="fitted")
+            decisions = [SCORE, ("update_skill",dict(SCORE[1],skill="fitted"))] if n==2 else []
             self.run_turn("Good argument.",a,b,*decisions)
         c = folio.Course("sample")
         stats = c.snapshot()["stats"]
@@ -70,34 +70,34 @@ class Conversation(unittest.TestCase):
             self.assertEqual(stats[key]["checks"][1]["ref"],c.events[1]["ref"])
         self.assertEqual(c.snapshot()["mastery"]["points"],8)
 
-    def test_unsupported_score_is_disclosed_before_the_answer(self):
+    def test_one_decisive_proof_can_change_judgment(self):
         def respond(payload):
-            self.s.tools.call(*evidence(signals=["recall"]))
-            preview = self.s.tools.call(*SCORE)
-            self.assertTrue(preview["deferred"])
+            preview = self.s.tools.call("update_skill", dict(skill="normal",points=5,
+                evidence="Derived the projection in a new space and justified the closedness hypothesis."))
+            self.assertEqual(preview["changes"][0]["after"],"5/5")
             self.assertFalse(self.s.c.events)
-            return "Let's check an unfamiliar example later."
+            return "Your argument explains why closedness matters."
         with patch.object(self.s.tutor,"ask",side_effect=respond):
             self.s.converse("My argument.")
-        self.assertIn("unchanged",self.s.chat[-1][-1]["deferred"])
         self.assertEqual(len(self.s.c.events),1)
-        self.assertEqual(self.s.c.snapshot()["mastery"]["points"],0)
+        self.assertEqual(self.s.c.snapshot()["mastery"]["points"],5)
+        self.assertEqual(self.s.c.snapshot()["mastery"]["goals"],1)
 
     def test_invalid_tool_can_be_corrected_in_the_same_turn(self):
         def respond(payload):
             call = self.s.tools.call
             with self.assertRaises(ValueError):
-                call("update_goal",dict(action="revise",id="normal",needs=["normal"],reason="Cycle"))
+                call("update_goal",dict(action="revise",id="normal",chapter="unknown",reason="Missing"))
             with self.assertRaises(ValueError):
-                call("record_evidence",dict(evidence()[1],level=True))
+                call("update_skill",dict(evidence()[1],points=True))
             with self.assertRaises(ValueError):
-                call("update_mastery",dict(SCORE[1],criterion="unknown"))
+                call("update_skill",dict(SCORE[1],skill="unknown"))
             self.assertFalse(self.s.tools.checks or self.s.tools.decisions)
-            call("update_goal",dict(action="revise",id="normal",target=5,reason="Explain the geometry."))
+            call("update_goal",dict(action="revise",id="normal",description="Teach from scratch.",reason="Explain the geometry."))
             return "Let's aim to teach this."
         with patch.object(self.s.tutor,"ask",side_effect=respond):
             self.s.converse("Increase the target.")
-        self.assertEqual(self.s.c.skills["normal"]["target"],5)
+        self.assertEqual(self.s.c.skills["normal"]["description"],"Teach from scratch.")
         self.assertEqual(self.s.c.skills["normal"]["needs"],[])
 
     def test_no_assessment_from_review_or_redirect(self):
@@ -131,7 +131,7 @@ class Conversation(unittest.TestCase):
         context = folio.context(s,True,False,"")
         self.assertFalse(context["recent_observations"] or context["last_handoff"])
         self.assertEqual(context["priorities"],"Try a different proof.")
-        self.assertEqual(s.c.snapshot()["stats"]["normal"]["demonstrations"],1)
+        self.assertEqual(len(s.c.snapshot()["stats"]["normal"]["checks"]),1)
 
     def test_reflection_uses_course_and_excerpts_without_changing_credit(self):
         with patch("learning.consolidate",return_value=dict(learner="Needed help.",plan="Revisit.")) as consolidate:

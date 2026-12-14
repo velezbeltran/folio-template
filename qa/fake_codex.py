@@ -35,8 +35,8 @@ for line in sys.stdin:
             assert "Arnold" in data["developerInstructions"] and "Williams" in data["developerInstructions"]
         if not editor and not reflector:
             assert {t["name"] for t in data["dynamicTools"]} == {
-                "inspect_learning", "consult_book", "search_history", "record_evidence",
-                "update_mastery", "update_goal", "update_learner_model", "update_plan",
+                "inspect_learning", "consult_book", "search_history", "update_skill",
+                "update_goal", "update_learner_model", "update_plan",
                 "request_reflection", "request_book_revision"}
             from pathlib import Path
             assert (Path(data["cwd"]) / "course.json").is_file()
@@ -69,20 +69,21 @@ for line in sys.stdin:
             if turns == 1:
                 assert "chapter_text" not in context and "areas" in context
                 assert context["current_chapter"]["id"] in ("projection", "coefficients")
-                calls.append(("inspect_learning",dict(criterion="normal")))
+                calls.append(("inspect_learning",dict(skill="normal")))
             if turns == 2:
                 assert context["project_instructions"] == "Study $x^2$."
                 assert data["input"][-1]["text"] == "Study $x^2$."
-                calls.extend([("update_learner_model",dict(note="Reviewed a square.")),
+                calls.extend([("update_skill",dict(skill="normal",notes="Uses the geometry of $x^2$.",points=3,
+                              evidence="Completed the argument with a geometric hint.")), ("update_learner_model",dict(note="Reviewed a square.")),
                               ("update_plan",dict(next_step="Test a new case.",focus="kernel"))])
             if turns == 3:
                 assert context["focus"] == "kernel" and "project_instructions" not in context
                 calls.append(("update_goal",dict(action="revise",id="kernel", label="Explain coefficient ambiguity",
-                              target=5, reason="Teach the distinction using two different solutions.")))
+                              description="Explain ambiguity geometrically.", reason="Teach the distinction using two different solutions.")))
             if context.get("review_goals"):
-                assert "checks_by_goal" in context
+                assert context["review"]["normal"]["notes"].startswith("Uses the geometry")
                 calls.append(("update_goal",dict(action="add", id="contrast", label="Compare two fits",
-                              chapter="projection", needs=["normal"], target=4,
+                              chapter="projection",
                               reason="A direct comparison will test the geometric argument.")))
         if editor or reflector:
             assert set(data["outputSchema"]["required"]) == set(answer)

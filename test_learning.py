@@ -26,32 +26,29 @@ class Learning(unittest.TestCase):
     def do(self, action, **params):
         return self.s.run(dict(action=action,version=self.s.generation,**params))
 
-    def test_retry_counts_once_and_improves(self):
+    def test_retries_keep_the_work_without_automatically_scoring(self):
         self.c.record(reply("Find residual", problem="residual", outcome="assisted",level=3))
         self.c.record(reply("Calculate residual", problem="residual",recall=True))
         self.c.record(reply("Fit another vector", problem="projection"))
         stat = self.c.snapshot()["stats"]["normal"]
-        self.assertEqual((stat["demonstrations"],stat["supported"]),(2,4))
+        self.assertEqual((len(stat["checks"]),stat["level"]),(3,0))
 
-    def test_paraphrase_and_early_score_preserve_work(self):
-        for title in ("Fit through origin", "Fit with no intercept"):
-            action = ("update_mastery", dict(criterion="normal", points=4, reason="Try again."))
-            respond = turn(self.s, "Review.", evidence(title, problem="line", signals=["recall"]), action)
-            with patch.object(self.s.tutor,"ask",side_effect=respond):
-                data = self.do("turn",text="Here is my proof.")
-            self.assertIn("deferred",data["messages"][-1][-1])
-        stat = folio.Course("case").snapshot()["stats"]["normal"]
-        self.assertEqual((len(stat["checks"]),stat["demonstrations"],stat["level"]),(2,1,0))
+    def test_score_needs_an_explanation_not_a_quota(self):
+        self.s.tools.start("study", "normal")
+        for args in (dict(points=4),dict(points=2,evidence=" "),dict(points=6,evidence="Too high")):
+            with self.assertRaises(ValueError):
+                self.s.tools.call("update_skill",dict(skill="normal",**args))
+        self.assertFalse(self.s.tools.decisions)
+        self.assertFalse(self.c.events)
 
     def test_review_preserves_positive_evidence(self):
         self.c.record(reply("A",recall=True))
         self.c.record(reply("B",goal_updates=[change("score",points=4)]))
         self.c.record(reply("C",outcome="missed",level=0,review=True))
         stat = self.c.snapshot()["stats"]["normal"]
-        self.assertEqual((stat["level"],stat["supported"],stat["demonstrations"]),(4,0,2))
-        self.assertTrue(stat["repair"])
-        self.c.record(reply("C",recall=True))
-        self.assertFalse(self.c.snapshot()["stats"]["normal"]["repair"])
+        self.assertEqual((stat["level"],len(stat["checks"])),(4,3))
+        self.c.record(reply("Repair",goal_updates=[change("score",points=3)]))
+        self.assertEqual(self.c.snapshot()["stats"]["normal"]["level"],3)
 
     def test_memory_updates_are_private_and_refresh_on_compaction(self):
         self.s.tutor.thread = "mock"
@@ -104,7 +101,7 @@ class Learning(unittest.TestCase):
         respond = turn(self.s, "Fine.",
                        ("update_learner_model",dict(note="Used the projection.")),
                        ("update_plan",dict(next_step="Next case")),
-                       evidence("Fit",problem="test",signals=["recall"]))
+                       evidence("Fit"))
         with patch.object(self.s.tutor,"ask",side_effect=respond):
             self.do("turn",text="By orthogonality.")
         self.assertEqual(self.m.status()["updates"][0]["priority"],"Next case")
@@ -113,7 +110,7 @@ class Learning(unittest.TestCase):
         self.assertEqual(self.do("history",ref=ref)["matches"][0]["ref"],ref)
         self.assertEqual(self.do("history",ref="missing")["matches"],[])
         self.assertIn("source", self.s.tools.call("consult_book",dict(chapter="projection")))
-        self.assertEqual(self.s.tools.call("inspect_learning",dict(criterion="normal"))["latest"][0]["problem"],"test")
+        self.assertEqual(self.s.tools.call("inspect_learning",dict(skill="normal"))["observations"][0]["evidence"],"Fit by orthogonality.")
         self.s.tools.start("opening","normal")
         self.assertRaises(ValueError,self.s.tools.call,"request_book_edit",dict(chapter="projection",mode="draft",suggestion="Add clarity."))
 

@@ -26,3 +26,8 @@ LEARNER.md
 PLAN.md
 conversations/
 .folio/
+
+# Private skill notebooks and imported assessments
+skills/
+prior.json
+skill-map.json

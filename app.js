@@ -27,39 +27,19 @@ let plan = D.plan,
   version = D.version,
   focus = D.focus;
 let book = D.book,
-  view = "study",
+  view = !state.meta.planning && location.hash === "#progress" ? "progress" : "study",
   busy = false,
   draft = "",
   preview = false;
 let pollTimer,
   answered = false;
 
-function areas() {
-  // A browser refresh may reach a session started before skill grouping.
-  return (
-    state.areas ||
-    state.meta.skills
-      .filter((s) => !s.archived)
-      .map((s) => ({
-        name: s.label,
-        criteria: [s.id],
-        ready: state.stats[s.id].ready,
-      }))
-  );
-}
-
 function total() {
   const m = state.mastery;
-  const skills = areas();
-  if (m.assessed == null)
-    return "<p>Restart Folio to load the current scoring system.</p>";
-  const points = m.assessed
-    ? `<div class="score"><strong>${m.points}</strong> / ${m.maximum} points</div>
-       <progress aria-label="Points on assessed criteria" value="${m.points}" max="${m.maximum}"></progress>`
-    : "<p>No scores yet</p>";
-  return `${points}
-    <p>${m.assessed} of ${m.total} criteria assessed${m.total > m.assessed ? " · " + (m.total - m.assessed) + " unassessed" : ""}</p>
-    <p>${m.goals} of ${m.total} criteria at target · ${skills.filter((a) => a.ready).length} of ${skills.length} skills at target</p>`;
+  return `<div class="skill-total">
+    <span><strong>${m.points}</strong> ${m.points === 1 ? "point" : "points"}</span>
+    <span>${m.assessed} of ${m.total} skills assessed</span>
+    <span>${m.goals} mastered</span></div>`;
 }
 
 function bookInfo() {
@@ -76,7 +56,7 @@ function bookInfo() {
 
 function goalChanges(changes, heading = "Skill map updated") {
   if (!changes) return "";
-  if (!changes.length) return tiny("Skills reviewed · No changes saved");
+  if (!changes.length) return tiny("Skills reviewed · Ratings and goals unchanged");
   return `<section class="goal-update">${tiny(heading)}
     ${changes
       .map(
@@ -96,23 +76,8 @@ function goalButton() {
 
 function proposal() {
   if (!plan?.length) return "";
-  const map = new Map();
-  for (const row of plan) {
-    if (!map.has(row.area)) map.set(row.area, []);
-    map.get(row.area).push(row);
-  }
   return `<section class="plan"><h2>Proposed skill map</h2>
-    ${[...map]
-      .map(
-        ([area, items]) =>
-          `<h3>${esc(area)}</h3><ul>${items
-            .map(
-              (x) => `<li>${esc(x.label)} <small>· ${x.target}/5</small>
-    ${x.needs.length ? `<small>After ${x.needs.map((k) => esc(plan.find((s) => s.id === k)?.label)).join(", ")}</small>` : ""}</li>`,
-            )
-            .join("")}</ul>`,
-      )
-      .join("")}
+    ${plan.map(x => `<h3>${esc(x.label)}</h3><p>${esc(x.description)}</p>`).join("")}
     <p>Describe any changes in chat, or accept the map to start a short diagnostic.</p>
     ${btn("approve", "Accept map and begin", "primary")}</section>`;
 }
@@ -182,7 +147,7 @@ function activityLine(detail) {
   if (!detail) return "";
   const label = detail.seconds ? "Worked for " + detail.seconds + "s" : "Worked for less than a second";
   const events = [...new Set(detail.activity || [])].filter(s=>s !== "Thinking").join(" · ");
-  const saved = detail.memory ? btn("progress", "View tutor notes", "link") : "";
+  const saved = detail.memory ? btn("progress", "View progress", "link") : "";
   if (!events && !saved) return `<div class="activity">${esc(label)}</div>`;
   return `<details class="activity"><summary>${esc(label)}${saved ? " · Notes updated" : ""}</summary>${events ? `<div>${esc(events)}</div>` : ""}${saved}</details>`;
 }
@@ -238,7 +203,7 @@ function study() {
   const transcript = messages
     .map(
       ([role, text, changes, detail]) =>
-        `<article aria-label="${esc(role)}" class="message ${role === "You" ? "user" : ""}">${activityLine(detail)}${role === "Book editor" ? tiny(role) : ""}${text}${goalChanges(changes)}${detail?.deferred ? tiny(detail.deferred) : ""}</article>`,
+        `<article aria-label="${esc(role)}" class="message ${role === "You" ? "user" : ""}">${activityLine(detail)}${role === "Book editor" ? tiny(role) : ""}${text}${goalChanges(changes)}</article>`,
     )
     .join("");
   let composer;
@@ -264,12 +229,11 @@ function study() {
     !messages.length && !demo && !busy
       ? `<div class="welcome">${btn("start", "Start conversation")}</div>`
       : "";
-  const area = areas().find((a) => a.criteria.includes(focus));
   const settings = demo ? "" : btn("settings", "Project instructions");
   const menu = planning
     ? settings
     : `<details class="menu"><summary>Session</summary>
-    <aside>${side("Current focus", `<h3>${esc(area.name)}</h3>${current.area ? `<p>${esc(current.label)}</p>` : ""}`)}
+    <aside>${side("Current focus", `<h3>${esc(current.label)}</h3>`)}
       ${side("Mastery", total() + btn("progress", "View skill map", "link"))}
       ${side("Textbook", `<div id="bookState">${bookInfo()}</div>` + btn("book", "Open book", "link"))}
       ${D.memory ? btn("history","Conversations")+btn("notes","Tutor notes") : ""}
@@ -278,7 +242,7 @@ function study() {
     </aside></details>`;
   return `<div class="dialogue column">
       <div class="context"><div><h1>${esc(state.meta.title)}</h1>
-      <div class="sub">${planning ? "Build your skill map" : esc(area.name)}</div></div><div class="context-actions">${planning ? "" : '<button id="reader-toggle" type="button" data-do="reader" aria-controls="reader">Read alongside</button>'}${menu}</div></div>
+      <div class="sub">${planning ? "Build your skill map" : esc(current.label)}</div></div><div class="context-actions">${planning ? "" : '<button id="reader-toggle" type="button" data-do="reader" aria-controls="reader">Read alongside</button>'}${menu}</div></div>
       <div class="thread" aria-live="polite">${intro}${transcript}${planning ? proposal() : ""}
         ${busy ? '<div class="thinking" role="status"><span id="live-stage">Thinking…</span></div>' : ""}</div>
       <div class="actions">${composer}</div></div>`;
@@ -406,106 +370,96 @@ async function readHistory(i) {
   } catch(e) { list.textContent = e.message; }
 }
 
+let editedSkill, noteRevision;
+
+function skillRow(s) {
+  const key = s.id;
+  const p = state.stats[key];
+  const current = key === focus;
+  const judgment = p.judgment;
+  const original = p.initial;
+  const reason = p.reason_html || esc(judgment?.reason || original?.evidence);
+  const score = p.level ? `${p.level}/5` : "—";
+  const segments = Array.from({length:5}, (_,i) => `<i class="${i < p.level ? "filled" : ""}"></i>`).join("");
+  const earlier = (p.judgments || []).slice(0,-1).reverse().map(j =>
+    `<div class="check">${tiny(date(j.date) + " · " + (j.level ? j.level + "/5" : "Unassessed"))}
+       <p>${esc(j.reason)}</p>${evidenceLink(j.ref)}</div>`).join("");
+  const work = p.checks.slice().reverse().map(e =>
+    `<div class="check">${tiny(date(e.date))}${e.task ? `<b>${esc(e.task)}</b>` : ""}
+       <p>${esc(e.evidence)}</p>${evidenceLink(e.ref)}</div>`).join("");
+  const source = (p.diagnostic || []).filter(x=>x.evidence !== original?.evidence).map(x=>
+    `<p>${esc(x.evidence)}</p>`).join("");
+  const starting = original && judgment ? `<p><b>Starting assessment</b> · ${esc(original.evidence)}</p>` : "";
+  const history = earlier + work + starting + source;
+  const note = p.notes_html || esc(p.notes);
+  return `<details class="skill-row" id="skill-${esc(key)}">
+    <summary>
+      <span class="skill-name">${esc(s.label)}${current ? '<small>Current focus</small>' : ""}</span>
+      <span class="level-name">${esc(p.status)}</span>
+      <span class="meter" aria-hidden="true">${segments}</span>
+      <strong>${score}</strong>
+      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </summary>
+    <div class="skill-body">
+      ${s.description ? `<p><strong>What mastery looks like</strong><br>${esc(s.description)}</p>` : ""}
+      ${reason ? `<div class="assessment">${tiny(judgment ? "Tutor’s judgment · " + date(judgment.date) : "Starting assessment")}${reason} ${evidenceLink(judgment?.ref)}</div>` : ""}
+      ${note ? `<div class="note-body">${note}</div>` : ""}
+      ${!note && !reason && !history ? '<p class="quiet">There is no assessment for this skill yet.</p>' : ""}
+      ${history ? `<details class="evidence"><summary>Earlier work and evidence</summary>${history}</details>` : ""}
+      ${demo ? "" : `<div class="skill-actions">${btn("focus/" + key, "Study this skill", "primary")}${btn("skill-note/" + key, note ? "Edit notes" : "Add notes")}</div>`}
+    </div></details>`;
+}
+
 function mastery() {
-  const m = state.mastery;
-  if (m.assessed == null) return total();
-  const stages = {
-    practice: "Meet every criterion to unlock the mixed assessment.",
-    final:
-      "Mixed assessment · " + m.remaining.length + " criteria left to check.",
-    integration: "One final problem combining your skills remains.",
-    complete: "Mixed assessment complete.",
-  };
-  const archived = state.meta.skills.filter((s) => s.archived);
+  const archived = state.meta.skills.filter(s=>s.archived);
   const history = (state.updates || []).slice().reverse();
-  const criterion = (s) => {
-    const p = state.stats[s.id];
-    const prior = state.prior?.scores?.[s.id];
-    const score = p.level
-      ? p.level + "/5"
-      : p.checks.length
-        ? "In progress"
-        : "Unassessed";
-    const evidence = p.checks
-      .slice()
-      .reverse()
-      .map(
-        (e) => `<div class="check">
-      ${tiny(date(e.date) + " / " + e.outcome + (e.earned ? " / score after check " + e.earned + "/5" : " / awaiting a score"))}
-      <b>${esc(e.task)}</b><p>${esc(e.evidence)}</p>
-      ${e.recall ? "<small>Unaided recall</small>" : ""} ${evidenceLink(e.ref)}</div>`,
-      )
-      .join("");
-    return `<details class="row" ${s.id === focus ? "open" : ""}>
-      <summary><span>${esc(s.label)}</span><strong>${score}</strong></summary>
-      <div class="inner">
-        ${p.level ? `<progress max="5" value="${p.level}" aria-label="${esc(s.label)}"></progress>` : ""}
-        <p>${esc(p.status)} · Target ${p.target}/5${p.ready ? " reached" : ""}</p>
-        ${prior ? `<p><b>Diagnostic evidence${prior.level && prior.level !== p.level ? " · Started at " + prior.level + "/5" : ""}</b><br>${esc(prior.evidence)}</p>` : ""}
-        ${prior?.next_check && !p.checks.length && !p.ready && p.level === prior.level ? `<p><b>Next check</b><br>${esc(prior.next_check)}</p>` : ""}
-        ${p.due ? `<p class="quiet">Review ${date(p.due)}${p.review ? " (due)" : ""}</p>` : ""}
-        ${!p.ready && p.checks.length ? `<p class="quiet">${p.demonstrations} distinct demonstrations · ${p.recalled ? "Recall recorded" : "Still need unaided recall"}</p>` : ""}
-        ${demo ? "" : btn("focus/" + s.id, "Discuss this topic")}
-        ${evidence}
-      </div></details>`;
-  };
-  const rows = areas()
-    .map((a) => {
-      const members = a.criteria.map((id) =>
-        state.meta.skills.find((s) => s.id === id),
-      );
-      if (!members[0].area && members.length === 1)
-        return criterion(members[0]);
-      const status = a.level
-        ? a.level + "/5"
-        : members.some((s) => state.stats[s.id].checks.length)
-          ? "In progress"
-          : "Unassessed";
-      const coverage = a.assessed + " of " + members.length + " assessed";
-      const target = a.ready
-        ? " · At target"
-        : a.met
-          ? " · " + a.met + " at target"
-          : "";
-      return `<details class="area" ${a.criteria.includes(focus) ? "open" : ""}>
-      <summary><span>${esc(a.name)}<small>${coverage}${target}${a.criteria.includes(focus) ? " · Current focus" : ""}</small></span>
-      <strong>${status}</strong></summary>
-      <div class="criteria">${members.map(criterion).join("")}</div></details>`;
-    })
-    .join("");
-  const latest = history.length
-    ? `<details class="goal-log">
-    <summary>Recent skill changes</summary>
-    ${history.map((item) => goalChanges(item.changes, date(item.date))).join("")}</details>`
-    : "";
-  const inactive = archived.length
-    ? `<details class="goal-log">
-    <summary>Archived criteria (${archived.length})</summary>
-    ${archived.map((s) => `<p>${esc(s.label)}</p>`).join("")}
-    <p>Ask your tutor to restore a criterion and its evidence.</p></details>`
-    : "";
-  return `<div class="column">${tiny("Skill map")}<h1>${esc(state.meta.title)}</h1>
-    ${
-      demo
-        ? ""
-        : `<div class="goal-actions"><p>${esc(state.meta.goal)}</p>
-      ${goalButton()}<p class="quiet">Ask the tutor to review the plan now, or describe a change in Study.</p>
-      ${latest}</div>`
-    }
-    ${state.prior?.summary ? `<details class="goal-log" ${!m.points ? "open" : ""}><summary>Starting assessment</summary><p>${esc(state.prior.summary)}</p>${state.prior.source ? `<p class="quiet">${esc(state.prior.source)}</p>` : ""}</details>` : ""}
-    <div id="memory-panel">${memoryPanel()}</div>${rows}${inactive}</div>
-    <aside>${side("Course progress", total() + `<p>${stages[m.stage]}</p>`)}
-    ${side(
-      "How points work",
-      "<p>Only assessed criteria count toward points. Each starts with its diagnostic score if available. The tutor can revise that score as you work. A skill shows the lowest assessed score and reaches its target when every criterion meets its target. An increase needs two distinct demonstrations, including one unaided recall. For 4, explain why the method works, reconstruct it and apply it in a new setting. For 5, also teach it and explain what happens when an assumption changes. A missed review can lower a score.</p>" +
-        m.rubric
-          .map((v, i) => `<p class="outline"><b>${i}</b>${esc(v)}</p>`)
-          .join(""),
-    )}
-    ${btn("study", "Return to study →", "link")}</aside>`;
+  const rows = state.meta.skills.filter(s=>!s.archived).map(skillRow).join("");
+  return `<div class="column">
+    <div class="progress-heading">
+      <div>${tiny(state.meta.title)}<h1>Progress</h1></div>
+      ${demo ? "" : btn("goals", "Review skills")}
+    </div>
+    ${total()}
+    <section class="skill-list" aria-label="Skills">${rows}</section>
+    <div class="details-list">
+      ${!demo && D.memory ? `<details><summary>Tutor notes and priorities</summary><div id="memory-panel">${memoryPanel()}</div></details>` : ""}
+      <details><summary>Goal and scoring</summary>
+        <p>${esc(state.meta.goal)}</p>
+        <p>Points add up the current ratings of assessed skills. A skill without a rating stays open. Each rating reflects the tutor’s judgment of your work across the whole skill. It can change in either direction as you learn.</p>
+        <p>At 3 you can reason through meaningful problems with help. At 4 you can solve unfamiliar ones independently. Mastery at 5 means you also explain why the ideas work, connect them and adapt when assumptions change.</p>
+        <p class="quiet">Open a skill to see the reasoning. Ask for a reassessment in Study or use Review skills.</p>
+      </details>
+      ${history.length ? `<details><summary>Recent skill changes</summary>${history.map(item => goalChanges(item.changes,date(item.date))).join("")}</details>` : ""}
+      ${archived.length ? `<details><summary>Archived skills (${archived.length})</summary>
+        ${archived.map(s=>`<p>${esc(s.label)}</p>`).join("")}
+        <p>Ask your tutor to restore a skill and its evidence.</p></details>` : ""}
+    </div></div>`;
+}
+
+async function saveSkillNote() {
+  const error = $("skill-error");
+  error.textContent = "";
+  const key = editedSkill;
+  const save = $("save-skill");
+  save.disabled = true;
+  try {
+    const res = await send("skill-note", {skill:key, notes:$("skill-text").value, revision:noteRevision});
+    state = res.state;
+    if (res.memory) D.memory = res.memory;
+    version = res.version;
+    $("skill-dialog").close();
+    paint();
+    $("skill-" + key).open = true;
+    $("skill-" + key).querySelector?.("summary")?.focus({preventScroll:true});
+    $("notice").textContent = "Notes saved. Your tutor will see the correction on the next turn.";
+  } catch(e) { error.textContent = e.message; }
+  finally { save.disabled = false; }
 }
 
 function paint() {
+  if (!demo && (view === "progress") !== (location.hash === "#progress")) {
+    window.history?.replaceState(null, "", location.pathname + (view === "progress" ? "#progress" : ""));
+  }
   document.title = state.meta.title + " · Folio";
   $("mode").textContent = demo ? "Offline example" : "Local · Codex";
   $("tabs").innerHTML = (
@@ -724,6 +678,17 @@ function act(action) {
     $("notice").textContent = "Restart Folio to load the updated tutor controls.";
     return;
   }
+  if (action.startsWith("skill-note/")) {
+    editedSkill = action.slice("skill-note/".length);
+    noteRevision = state.stats[editedSkill].revision;
+    $("skill-heading").textContent = state.meta.skills.find(s=>s.id===editedSkill).label;
+    $("skill-text").value = state.stats[editedSkill].notes || "";
+    $("skill-error").textContent = "";
+    $("skill-dialog").showModal();
+    return;
+  }
+  if (action === "save-skill") return saveSkillNote();
+  if (action === "cancel-skill") return $("skill-dialog").close();
   if (action === "notes") {
     const m = D.memory;
     noteVersion = m.revision;
@@ -848,7 +813,10 @@ document.addEventListener("keydown", (e) => {
     act(e.target.id === "find-chat" ? "find" : "send");
   }
 });
+window.addEventListener?.("hashchange", () => {
+  if (!demo && !state.meta.planning) act(location.hash === "#progress" ? "progress" : "study");
+});
 paint();
 showLatest();
 monitor();
-if (!demo && !messages.length) request("start");
+if (!demo && view === "study" && !messages.length) request("start");

@@ -8,28 +8,30 @@
   "skills": [
     {
       "id": "identify",
-      "label": "Explain a tense choice in a new passage",
+      "label": "Interpret narrative viewpoint and tense",
       "chapter": "past",
-      "needs": []
+      "needs": [],
+      "description": "Explain how changing the tense changes the meaning of an unfamiliar passage."
     },
     {
       "id": "write",
-      "label": "Write a scene and an interruption",
+      "label": "Build a coherent written narrative",
       "chapter": "past",
       "needs": [
         "identify"
-      ]
+      ],
+      "description": "Write and revise a story in which shifts between background, events and interruptions serve a purpose."
     },
     {
       "id": "speak",
-      "label": "Retell a story aloud without a script",
+      "label": "Tell and adapt a story aloud",
       "chapter": "practice",
       "needs": [
         "write"
       ],
-      "modality": "speech"
+      "modality": "speech",
+      "description": "Retell a story without a script and respond to follow-up questions while preserving the sequence of events."
     }
   ],
-  "target": 4,
   "edit_every": 4
 }
