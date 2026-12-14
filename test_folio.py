@@ -275,10 +275,10 @@ class CourseTests(unittest.TestCase):
         revised = old + "\nA clarifying example.\n"
         with patch("editor.draft", return_value=dict(latex=revised, summary="Added example.")) as edit, \
                 patch("textbook.compile_pdf", return_value=b"%PDF"):
-            for i in range(4):
+            for i in range(8):
                 self.c.record(reply(str(i), recall=True, goal_updates=[change("score", points=4)] if i == 3 else []))
                 s.editor.schedule("normal")
-                if i < 3:
+                if i < 7:
                     edit.assert_not_called()
             s.editor.worker.join(5)
             self.assertEqual(self.c.sources["projection"], revised)
@@ -287,7 +287,7 @@ class CourseTests(unittest.TestCase):
             again.editor.decide("undo", again.editor.status()["revision"])
             self.assertEqual(again.c.sources["projection"], old)
             self.assertEqual(again.c.snapshot()["mastery"]["points"], 4)
-            self.assertEqual(len(again.c.events), 4)
+            self.assertEqual(len(again.c.events), 8)
 
     def test_editor_conflict_and_compile_failure(self):
         s = f.Session(self.c)

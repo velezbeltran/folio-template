@@ -44,5 +44,5 @@
       "description": "Decide which conclusions survive a change of inputs or model, and construct counterexamples when they do not."
     }
   ],
-  "edit_every": 4
+  "edit_every": 8
 }

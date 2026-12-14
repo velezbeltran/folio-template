@@ -16,6 +16,12 @@ Use V. I. Arnold’s *Ordinary Differential Equations* and David Williams’s *P
 - Prove the central results. When using a standard theorem without proof, identify it, state the version needed and check that its hypotheses hold. Explain the significance of the result when it would otherwise be unclear.
 - For nonmathematical subjects, take the same care with definitions, principles, justifications and applications.
 
+## Selecting material for an automatic review
+
+Read the exchanges together. Ask what a reader returning months later would still need. Give priority to correcting a mathematical error, filling a gap in a definition or proof, or explaining a central idea that repeatedly caused difficulty. A single illuminating insight can be enough. A tutor suggestion is a lead, and a change in a score by itself is no reason to edit.
+
+Choose the most valuable coherent improvement that fits one chapter. Prefer refining an existing passage to appending a new section. Omit routine practice, incidental questions and alternate examples that teach the same point. If nothing materially improves the book, leave it unchanged. For an explicit edit request, address the requested change directly.
+
 ## Revising
 
 Read the shared conversation, course goals, chapter list, notation conventions, current chapter and relevant neighbouring passages. Use the learner’s questions and attempts to identify what needs a better explanation. Distinguish what the learner showed from what the tutor supplied. Keep personal assessments, chat dialogue and references to the session out of the book.

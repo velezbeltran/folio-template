@@ -29,6 +29,7 @@ from mastery import OUTCOMES, overview, assessments
 
 ROOT = Path(__file__).resolve().parent
 ANCHOR = book.ID
+DEFAULT_EDIT_EVERY = 8
 
 
 def require(ok, message):
@@ -166,7 +167,7 @@ def new_course(name, *, source=None, title=None, goal=None):
                 require(not item.is_symlink(), "Keep template files inside their folder.")
                 shutil.copyfile(item, folder / item.relative_to(original))
         else:
-            meta = dict(title=title, goal=goal, skill_format=2, edit_every=4, planning=True, outline=[],
+            meta = dict(title=title, goal=goal, skill_format=2, edit_every=DEFAULT_EDIT_EVERY, planning=True, outline=[],
                         skills=[dict(id="explain", label="Agree on a skill map", chapter="start", needs=[])])
             (folder / "course.json").write_text(
                 json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -312,6 +313,8 @@ class Course:
                 e[name] = answer[name][:650]
         today = dt.date.today()
         e.update(date=today.isoformat(), skill_format=2, ratings={}, changes=[], review_goals=review_goals)
+        if answer.get("redirect"):
+            e["redirect"] = True
         proposed = answer.get("goal_updates", [])
         meta = self.meta
         if proposed:
@@ -475,7 +478,7 @@ class Session:
         self.memory = learning.Memory(course)
         self.warning = ""
         self.proposal = None
-        every = course.meta.get("edit_every", 4) if interval is None else interval
+        every = course.meta.get("edit_every", DEFAULT_EDIT_EVERY) if interval is None else interval
         require(type(every) is int and every >= 0, "Choose a nonnegative editor interval.")
         self.editor = Editor(course, model, effort, every, memory=self.memory)
 
@@ -581,7 +584,7 @@ class Session:
         else:
             learner = render(text)
             ref = learning.new_id()
-            record = dict(self.tools.event(), ref=ref, transcript=self.memory.session)
+            record = dict(self.tools.event(), ref=ref, transcript=self.memory.session, redirect=redirect)
             with self.editor.lock, self.memory.edit():
                 event, pdf = self.c.record(record, review_goals=review_goals, pages=self.tools.pages)
                 if pdf is not None:
@@ -597,16 +600,14 @@ class Session:
             self.memory.reflect(self.tutor.model, self.tutor.effort, "tutor" if self.tools.reflect else "interval")
         self.chat.append(["Tutor", reply, changes if changes or review_goals else None, details])
         self.chat = self.chat[-81:]
-        if not review_goals:
+        if mode == "study":
             # Bound the recent exchange buffer supplied to the book editor.
-            self.conversation.append(dict(learner=text, tutor=answer[:9000],
-                                          skill=self.focus if opening else event["skill"]))
+            self.conversation.append(dict(ref=ref, learner=text, tutor=answer[:9000], skill=event["skill"]))
             self.conversation = self.conversation[-12:]
             while len(self.conversation) > 1 and sum(len(x["tutor"]) + len(x["learner"])
                                                      for x in self.conversation) > 40000:
                 self.conversation.pop(0)
-            if not opening:
-                self.editor.schedule(event["skill"], conversation=self.conversation)
+            self.editor.schedule(event["skill"], conversation=self.conversation)
 
     def request_edit(self, chapter, text, answer="", suggestion="", details=None):
         require(isinstance(chapter, str) and chapter in self.c.titles, "Choose a chapter to edit.")
@@ -898,7 +899,7 @@ def demo():
         ("intuition", "I'd like to start with the geometry.", r"Imagine walking along the same line in steps of length one or two. A destination fixes how far you travel. Does it tell you how many steps of each length you took?")]:
         choices[key] = [["You", render(text)], ["Tutor", render(reply)]]
     return dict(mode="demo", state=initial, focus="kernel", messages=[["Tutor", hello]],
-                choices=choices, book=dict(interval=4, busy=False, revision="sample", message=""))
+                choices=choices, book=dict(interval=DEFAULT_EDIT_EVERY, busy=False, revision="sample", message=""))
 
 
 def main():
@@ -922,7 +923,7 @@ def main():
             cmd.add_argument("--open", action="store_true", help="Open the local study page in the browser")
             cmd.add_argument("--model", default=MODEL)
             cmd.add_argument("--effort", default=EFFORT, choices=["low", "medium", "high", "xhigh"])
-            cmd.add_argument("--edit-every", type=int, help="Learner turns per book review, 0 for manual only")
+            cmd.add_argument("--edit-every", type=int, help="Study exchanges per book review, 0 for manual only")
         else:
             cmd.add_argument("--template", action="store_true", help="Use the published template")
     args = parser.parse_args()

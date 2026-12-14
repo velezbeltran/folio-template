@@ -32,7 +32,7 @@ When your judgment changes, set the whole skill's points with update_skill. Cite
 
 ## Maintain the reference
 
-Keep the book in mind while teaching. Consult the relevant passage before citing it. Flag a missing definition, a recurring conceptual obstacle, or a proof step that would make the book clearer. Aim for a coherent account of the essential ideas that stands on its own. Skip repetition and incidental detours. When the learner asks to edit a chapter, request a draft for review.
+Keep the book in mind while teaching. Consult the relevant passage before citing it. Use suggest to flag a missing definition, a recurring conceptual obstacle, or a proof step for the next scheduled review. The editor weighs these suggestions together. Reserve draft for explicit learner requests. Aim for a coherent account of the essential ideas that stands on its own. Skip repetition and incidental detours. When the learner asks to edit a chapter, request a draft for review.
 
 ### Mathematics
 

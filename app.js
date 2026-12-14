@@ -44,14 +44,13 @@ function total() {
 
 function bookInfo() {
   if (demo) return "<p>Read the sample textbook typeset in LaTeX.</p>";
-  return `<p>${esc(
-    book.message ||
-      (book.interval
-        ? "The editor checks for useful changes every " +
-          book.interval +
-          " replies."
-        : "Manual updates only."),
-  )}</p>`;
+  let cadence = "Manual updates only.";
+  if (book.interval) {
+    cadence = book.progress >= book.interval
+      ? (book.busy ? "Review interval reached." : "Review due on the next available study exchange.")
+      : `${book.progress ?? 0} of ${book.interval} study exchanges toward the next book review.`;
+  }
+  return (book.message ? `<p>${esc(book.message)}</p>` : "") + tiny(cadence);
 }
 
 function goalChanges(changes, heading = "Skill map updated") {
