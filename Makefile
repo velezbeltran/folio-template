@@ -5,6 +5,7 @@ test:
 	python3 qa/smoke.py --socketpair
 	python3 folio.py demo
 	node qa/demo.cjs
+	node qa/math.cjs
 
 demo:
 	python3 folio.py demo

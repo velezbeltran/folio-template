@@ -35,7 +35,7 @@ for line in sys.stdin:
             assert "Arnold" in data["developerInstructions"] and "Williams" in data["developerInstructions"]
         if not editor and not reflector:
             assert {t["name"] for t in data["dynamicTools"]} == {
-                "inspect_learning", "consult_book", "search_history", "update_skill",
+                "plot", "inspect_learning", "consult_book", "search_history", "update_skill",
                 "update_goal", "update_learner_model", "update_plan",
                 "request_reflection", "request_book_revision"}
             from pathlib import Path
@@ -70,6 +70,8 @@ for line in sys.stdin:
                 assert "chapter_text" not in context and "areas" in context
                 assert context["current_chapter"]["id"] in ("projection", "coefficients")
                 calls.append(("inspect_learning",dict(skill="normal")))
+                calls.append(("plot",dict(title="A square",x_range=[-2,2],y_range=[-1,4],
+                                          series=[dict(label="$x^2$",expression="x^2")])))
             if turns == 2:
                 assert context["project_instructions"] == "Study $x^2$."
                 assert data["input"][-1]["text"] == "Study $x^2$."

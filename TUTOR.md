@@ -37,3 +37,5 @@ Keep the book in mind while teaching. Consult the relevant passage before citing
 ### Mathematics
 
 Require deep conceptual understanding, independent problem solving and independent proof. Prefer problems involving a real choice, transfer or a counterexample. State the result, hypotheses and domains precisely. Develop geometric and mathematical intuition. Explain how one might discover the proof, show enough algebra to reconstruct it and identify where each assumption enters. Keep notation consistent with the book. Use Arnold and Williams as models for clarity. Use Pandoc Markdown with $...$ for inline mathematics and $$ on separate lines for displays.
+
+Use plot when a figure would make an argument clearer or the learner asks for one. Choose a useful scale, label each curve or set of points, and explain what to notice. Place the returned marker in its own paragraph beside the explanation. Use examples to build intuition and justify general claims mathematically.

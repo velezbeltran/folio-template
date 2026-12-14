@@ -19,6 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer as HTTPServe
 
 import goals
 import learning
+import plots
 import skill_memory
 import textbook as book
 from codex_session import Codex, MODEL, EFFORT
@@ -482,9 +483,9 @@ class Session:
         self.tutor.tools = tutor_tools.PLANNING if planning else tutor_tools.TOOLS
         self.tutor.handler = self.tools.call
 
-    def archive(self, *args):
+    def archive(self, *args, figures=None):
         try:
-            self.memory.store(*args)
+            self.memory.store(*args, plots=figures)
         except (OSError,ValueError):
             self.warning = "This exchange could not be archived. Check the private conversations folder."
 
@@ -568,7 +569,7 @@ class Session:
         started = time.monotonic()
         answer = self.tutor.ask(payload)
         self.editor.model, self.editor.effort = self.tutor.model, self.tutor.effort
-        reply = render(answer)
+        reply = plots.insert(render(answer), self.tools.plots)
         details = dict(seconds=round(time.monotonic() - started), activity=self.tutor.activity)
         changes = []
         self.receipt = None
@@ -576,7 +577,7 @@ class Session:
             self.request_edit(self.tools.chapter, text, answer, self.tools.insight, details)
             return
         if opening:
-            self.archive("", answer, "opening", self.focus)
+            self.archive("", answer, "opening", self.focus, figures=self.tools.plots)
         else:
             learner = render(text)
             ref = learning.new_id()
@@ -592,7 +593,7 @@ class Session:
                 details["memory"] = True
             self.focus = event["next_focus"]
             self.chat.append(["You", learner])
-            self.archive(text, answer, "review" if review_goals else "study", event["skill"], ref)
+            self.archive(text, answer, "review" if review_goals else "study", event["skill"], ref, figures=self.tools.plots)
             self.memory.reflect(self.tutor.model, self.tutor.effort, "tutor" if self.tools.reflect else "interval")
         self.chat.append(["Tutor", reply, changes if changes or review_goals else None, details])
         self.chat = self.chat[-81:]
@@ -614,10 +615,11 @@ class Session:
         self.editor.schedule(self.focus, manual=True, chapter=chapter, request=text,
                              conversation=self.conversation, suggestion=suggestion)
         notice = "Requested a draft for “" + self.c.titles[chapter] + "”. You can keep studying."
-        self.archive(text, answer or notice, "study" if answer else "editor", self.focus)
+        figures = self.tools.plots if answer else []
+        self.archive(text, answer or notice, "study" if answer else "editor", self.focus, figures=figures)
         self.chat.append(["You", learner])
         if answer:
-            self.chat.append(["Tutor", render(answer), None, details])
+            self.chat.append(["Tutor", plots.insert(render(answer), figures), None, details])
         self.chat.append(["Book editor", "<p>" + html.escape(notice) + "</p>"])
         self.chat = self.chat[-81:]
 
@@ -632,7 +634,7 @@ class Session:
             for row in rows:
                 row["learner"] = render(row["learner"]) if row["learner"] else ""
                 row["tutor"] = ("<pre>"+html.escape(row["tutor"])+"</pre>"
-                                if row["kind"] == "source" else render(row["tutor"]))
+                                if row["kind"] == "source" else plots.insert(render(row["tutor"]), row.pop("plots", [])))
             return dict(rows=rows)
         if action == "forget":
             require(data.get("confirm") is True,"Confirm transcript deletion.")
@@ -737,10 +739,24 @@ def math_font():
     return 'local("Latin Modern Math")'
 
 
+@functools.lru_cache(1)
+def math_assets():
+    """Keep the standalone demo and study page offline, under the same CSP."""
+    base = ROOT / "vendor" / "katex"
+    def inline(match):
+        font = base / "fonts" / match[1]
+        return "src:url(data:font/woff2;base64," + base64.b64encode(font.read_bytes()).decode() + ') format("woff2")'
+    css = re.sub(r"src:url\(fonts/([a-zA-Z0-9_-]+\.woff2)\)[^}]+", inline, read(base/"katex.min.css"))
+    return css, read(base/"katex.min.js")
+
+
 def page(data):
     # Escape the JSON script delimiter even in literal learner input.
     payload = encode(data).replace("<","\\u003c").replace(">","\\u003e")
-    return read(ROOT/"ui.html").replace("/*CSS*/",read(ROOT/"style.css").replace("/*FONT*/", math_font())).replace("/*APP*/",read(ROOT/"app.js")).replace("/*DATA*/",payload)
+    katex_css, katex_js = math_assets()
+    css = katex_css + "\n" + read(ROOT/"style.css").replace("/*FONT*/", math_font())
+    script = katex_js + ";\n" + read(ROOT/"math.js") + "\n" + read(ROOT/"app.js")
+    return read(ROOT/"ui.html").replace("/*CSS*/", css).replace("/*APP*/", script).replace("/*DATA*/", payload)
 
 
 def reader_html(pdf, token):

@@ -53,6 +53,27 @@ def schema(fields):
     return dict(type="object", properties=props, required=list(props), additionalProperties=False)
 
 
+def validate_args(spec, args):
+    if not isinstance(args, dict) or not set(spec["required"]) <= set(args) <= set(spec["properties"]):
+        raise ValueError("Use the documented arguments for this tool.")
+
+    def valid(t, value):
+        if t["type"] == "object":
+            validate_args(t, value)
+            return True
+        if t["type"] == "array":
+            return (isinstance(value, list) and t.get("minItems", 0) <= len(value) <= t.get("maxItems", len(value))
+                    and all(valid(t["items"], v) for v in value))
+        if t["type"] == "number":
+            return type(value) in (int, float) and abs(value) <= 1e18
+        return (type(value) is {"string": str, "integer": int}[t["type"]]
+                and ("enum" not in t or value in t["enum"]))
+
+    for key, value in args.items():
+        if not valid(spec["properties"][key], value):
+            raise ValueError(f"Invalid {key}.")
+
+
 class Codex:
     def __init__(self, instructions, model=MODEL, effort=EFFORT, *, course=None):
         self.instructions, self.model, self.effort = instructions, model, effort
@@ -129,7 +150,7 @@ class Codex:
                 if event["method"] == "item/tool/call" and self.handler and turn_id:
                     call = event.get("params") or {}
                     if call.get("threadId") == self.thread and call.get("turnId") == turn_id:
-                        self.note("Consulting course records")
+                        self.note("Drawing a plot" if call.get("tool") == "plot" else "Consulting course records")
                         try:
                             result = self.handler(call["tool"], call["arguments"])
                             text, ok = json.dumps(result, ensure_ascii=False), True

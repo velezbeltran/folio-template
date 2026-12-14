@@ -1,7 +1,8 @@
 """Course tools are optional. Writes are staged until a successful tutor answer."""
 import skill_memory
+import plots
 
-from codex_session import schema
+from codex_session import schema, validate_args
 import goals
 from learning import require
 
@@ -18,6 +19,12 @@ PLANNING = [tool("propose_curriculum",
                  "Give it a stable lowercase hyphenated ID, a clear label and a description of mastery.",
                  skills=dict(type="array", items=schema(MAP_FIELDS)))]
 TOOLS = [
+    tool("plot", "Draw a 2D figure in the reply. Use the returned [[plot:N]] on a line between blank "
+         "lines, or the figure follows your reply. Provide title, x_range and y_range as [min,max], "
+         "and 1–6 labeled series. Each has label and either expression (e.g. exp(-x^2), sin(x), "
+         "max(0,1-abs(x)), explicit * for multiplication) or points ([[x,y],...], mode line, dots or "
+         "arrow with two endpoints). Use $...$ for math in labels. Pick bounds that show the idea.",
+         **plots.FIELDS),
     tool("inspect_learning", "Get the skill map. With a skill ID, read its current notes and judgment, "
          "past work, source material and related chapters.", optional=("skill",), skill="string"),
     tool("search_history", "Find earlier exchanges by phrase, read one by ref, or list saved sessions.",
@@ -52,23 +59,6 @@ SPECS = {t["name"]: t["inputSchema"] for t in TOOLS + PLANNING}
 READ = {"inspect_learning", "search_history", "consult_book"}
 
 
-def validate_args(spec, args):
-    require(isinstance(args, dict) and set(spec["required"]) <= set(args) <= set(spec["properties"]),
-            "Use the documented arguments for this tool.")
-
-    def valid(t, value):
-        if t["type"] == "object":
-            validate_args(t, value)
-            return True
-        if t["type"] == "array":
-            return isinstance(value, list) and all(valid(t["items"], v) for v in value)
-        return (type(value) is {"string": str, "integer": int}[t["type"]]
-                and ("enum" not in t or value in t["enum"]))
-
-    for key, value in args.items():
-        require(valid(spec["properties"][key], value), f"Invalid {key}.")
-
-
 class CourseTools:
     def __init__(self, memory, editor, proposal):
         self.memory, self.c, self.editor = memory, memory.c, editor
@@ -81,6 +71,7 @@ class CourseTools:
         self.pages = {}
         self.seen = {focus:self.c.notebook.note(focus)} if focus else {}
         self.note = self.priority = self.insight = self.book_topic = self.chapter = ""
+        self.plots = []
         self.reflect = False
         self.proposal = None
 
@@ -99,6 +90,11 @@ class CourseTools:
                 require(name == "propose_curriculum", "Propose the first map before studying.")
                 self.proposal = self.prepare_map(args["skills"])
                 return dict(staged=True, skills=len(self.proposal), needs_approval=True)
+            if name == "plot":
+                require(len(self.plots) < 3, "Use up to three figures in a reply.")
+                plots.figure(args)  # Give Codex validation feedback before it finishes.
+                self.plots.append(args)
+                return dict(marker=f"[[plot:{len(self.plots)}]]")
             if name in READ:
                 return self.lookup(name, args)
             allowed = self.mode == "study" or (self.mode == "review" and name in

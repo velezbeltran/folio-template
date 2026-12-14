@@ -97,7 +97,7 @@ class Memory:
         require(not path.is_symlink(), "Use regular conversations.")
         return path
 
-    def store(self, learner, tutor, kind, skill="", ref=""):
+    def store(self, learner, tutor, kind, skill="", ref="", *, plots=None):
         with self.edit():
             if not self.state().get("save", True):
                 return
@@ -106,6 +106,8 @@ class Memory:
             self.number += 1
             row = dict(at=stamp(), ref=ref or new_id(), kind=kind, skill=skill,
                        learner=learner, tutor=tutor)
+            if plots:
+                row["plots"] = plots
             with os.fdopen(os.open(path, os.O_CREAT | os.O_APPEND | os.O_WRONLY |
                                    getattr(os, "O_NOFOLLOW", 0), 0o600), "ab") as f:
                 f.write((json.dumps(row, ensure_ascii=False) + "\n").encode())

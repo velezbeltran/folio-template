@@ -4,6 +4,12 @@ Folio is a single-learner study app. Your signed-in Codex CLI runs a conversatio
 
 GitHub Pages serves only **Coming soon** from `docs/`. The public repository contains the reusable app and fictional examples. Keep personal courses outside this repository or in its ignored `courses/` directory. Never put a course, PDF or walkthrough in `docs/`.
 
+## Math and plots in chat
+
+Type `$x^2$` or `$$\int_0^1 f(x)\,dx$$` to see the live preview inside the composer. The preview also recognizes `\(...\)` and `\[...\]`. Click **Math preview** to collapse it. Drafts are typeset in the browser and the original source is sent when you submit.
+
+Ask the tutor to plot a function, compare several curves or draw points and vectors. Figures stay with saved replies in conversation history. The plot tool samples a finite grid, so use care around narrow features and discontinuities. The PDF editor is separate.
+
 ## Study with the book
 
 Select **Read alongside** to keep the PDF beside the conversation. On narrow screens the book sits above chat. The reader keeps its page while you type and send answers. With Poppler installed (pdftotext and pdftoppm), Folio renders pages locally with a chapter and page menu and zoom controls. Use **Open PDF** to search, select text or follow links. Without Poppler, Folio uses the browser’s PDF viewer. Use **Book** for a larger view and the LaTeX diff.
@@ -14,7 +20,7 @@ Click the model name below the message box to choose a model, reasoning effort a
 
 ## Start locally
 
-Use Python 3.10+, Pandoc 3, a current Codex CLI with `app-server --stdio` and pdfLaTeX. Install the TeX Live lm-math package for Latin Modern Math in chat. Folio embeds latinmodern-math.otf from TeX Live locally using kpsewhich. When unavailable, the browser uses an installed math font. Check `codex login status` and run `codex login` if needed.
+Use Python 3.10+, Pandoc 3, a current Codex CLI with `app-server --stdio` and pdfLaTeX. Chat uses bundled KaTeX and its fonts. For expressions outside its vocabulary, Folio keeps Pandoc’s MathML and embeds Latin Modern Math when available. Check `codex login status` and run `codex login` if needed.
 
 ```sh
 python3 folio.py study least-squares --open
@@ -34,6 +40,7 @@ The [course tools](tutor_tools.py) let the tutor act when it needs to.
 
 | Tool | Purpose |
 |---|---|
+| `plot` | Draw curves, points and arrows in chat from labeled data or real functions. |
 | `inspect_learning`, `search_history`, `consult_book` | Look up evidence, previous conversations and the actual manuscript. |
 | `update_learner_model`, `update_plan` | Leave an observation or a next step, with a link back to the exchange. |
 | `update_skill` | Revise one skill’s notes, save an observation or change the tutor's rating with a reason. |

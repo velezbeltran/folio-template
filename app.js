@@ -216,6 +216,10 @@ function study() {
         btn("intuition", "Start with the geometry");
   } else {
     composer = `${editing ? studyBookTools() : ""}<form id="composer">
+      <details id="math-preview" hidden ${previewOpen ? "open" : ""}>
+        <summary>Math preview<span id="math-hint"></span></summary>
+        <div id="preview-content" dir="auto"></div>
+      </details>
       <textarea id="draft" rows="1" maxlength="6000" aria-label="Your message"
         placeholder="${editing ? "Describe the change you want in this chapter" : planning ? "Describe what you want to master" : "Ask anything or work through an idea"}">${esc(draft)}</textarea>
       <button type="submit" aria-label="${editing ? "Request draft" : "Send message"}" title="${editing ? "Request draft" : "Send message"}" id="send" class="primary" ${!draft.trim() || busy ? "disabled" : ""}>
@@ -366,6 +370,7 @@ async function readHistory(i) {
         ${r.learner ? tiny("You")+r.learner : ""}
         ${tiny(r.kind==="editor"?"Book editor":r.kind==="source"?r.ref:"Tutor")}${r.tutor}</article>`).join("");
     list.scrollTop = 0;
+    typeset(list);
     if ($("hit")) $("hit").scrollIntoView({block:"nearest"});
   } catch(e) { list.textContent = e.message; }
 }
@@ -476,9 +481,11 @@ function paint() {
   const previous = document.querySelector?.(".thread")?.scrollTop;
   $("app").className = view;
   $("app").innerHTML = { study, book: bookPage, progress: mastery }[view]();
+  typeset($("app"));
   if (view === "study" && !demo) {
     $("draft").readOnly = busy;
     resizeDraft($("draft"));
+    bindPreview();
   }
   document.body.classList.toggle("busy", busy);
   syncReader();
@@ -533,7 +540,10 @@ function monitor() {
         const done = D.memory?.busy && !update.memory.busy;
         D.memory = update.memory;
         if (done) {
-          if ($("memory-panel")) $("memory-panel").innerHTML = memoryPanel();
+          if ($("memory-panel")) {
+            $("memory-panel").innerHTML = memoryPanel();
+            typeset($("memory-panel"));
+          }
           $("notice").textContent = D.memory.message;
         }
       }
@@ -570,7 +580,7 @@ async function request(action, params = {}) {
             ? "Codex is thinking…"
             : "Updating…";
   if (action === "turn") {
-    messages = messages.concat([["You", "<p>" + esc(draft) + "</p>"]]);
+    messages = messages.concat([["You", pendingMessage(draft)]]);
     draft = "";
   }
   paint();
@@ -798,6 +808,7 @@ document.addEventListener("input", (e) => {
   if (e.target.id === "draft") {
     draft = e.target.value;
     resizeDraft(e.target);
+    schedulePreview();
     $("send").disabled = busy || !draft.trim();
   }
 });
