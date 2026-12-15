@@ -60,9 +60,12 @@ for line in sys.stdin:
             assert "project_instructions" not in context
             assert context["conversation"][-1]["learner"] == "Study $x^2$."
             assert context["conversation"][-1]["tutor"] == "What is $x^2$?"
-            assert "projection" in context["other_chapters"]
+            assert "projection" in context["outline"]
             assert "picture" in context["environments"]
-            answer = dict(latex=context["chapter"]+"\nAn added observation.\n", summary="Added an observation.")
+            calls.append(("read_chapter",dict(chapter="coefficients")))
+            calls.append(("edit_passage",dict(chapter="coefficients",old=r"\label{coefficients}",
+                                                replacement=r"\label{coefficients}"+"\nAn added observation.")))
+            answer = dict(summary="Added an observation.")
         else:
             assert (turns == 1) == context.get("opening",False)
             answer = "Where would you like to begin?" if turns == 1 else "What is $x^2$?"

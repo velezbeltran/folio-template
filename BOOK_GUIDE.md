@@ -29,11 +29,13 @@ Reread the chapter from the learner’s point of view. Ask yourself the followin
 
 A conversation often adds nothing that belongs in the book. If the chapter already serves the reader well, leave it unchanged. When a useful improvement is apparent, make it where the reader first needs it. Add a missing definition, rewrite a difficult passage, reorganize an argument or supply an illuminating example, even if the conversation never stated it explicitly. Keep assigned exercises open until the relevant discussion is complete.
 
-Preserve the main line of the argument. If a change depends on corrections to another chapter, explain what needs coordinating and defer the dependent edit. On a second pass, check the mathematics, terminology, notation, order of presentation and cross-references.
+Preserve the main line of the argument. Give every major concept a natural home. When chapters depend on one another, make the related changes together. Move or condense duplicated arguments and refer back to the original treatment. A recurring example can show how the ideas develop. Include it only where it does new mathematical work. On a second pass, check the mathematics, terminology, notation, order of presentation and cross-references.
+
+A worthwhile revision can make the book shorter. Record a promising idea in the editorial inbox when its place is still unclear.
 
 ## LaTeX
 
-Return a single complete LaTeX chapter. Start with `\chapter{Title}\label{stable-id}`. Use `\section{Title}\label{stable-id}` and, sparingly, `\subsection{Title}\label{stable-id}`. Keep every existing label. Use `\ref{stable-id}` or `\hyperref[stable-id]{descriptive text}` for internal references.
+Stage changes in the working copy. Keep one labeled chapter per file. Start each chapter with `\chapter{Title}\label{stable-id}`. Use `\section{Title}\label{stable-id}` and, sparingly, `\subsection{Title}\label{stable-id}`. Preserve stable labels when moving passages. When merging material, update references throughout the book and retain labels used by the course. Use `\ref{stable-id}` or `\hyperref[stable-id]{descriptive text}` for internal references.
 
 Use the standard `book` class and `amsthm` conventions provided by the template. Use `definition`, `theorem`, `proposition`, `lemma`, `corollary`, `proof`, `remark`, `example` and `exercise` environments. Let LaTeX number them. Use `\(...\)` and `\[...\]` for mathematics. Align related equations when helpful. For a simple diagram, use a standard `picture` environment with legible labels and explain it in the surrounding text.
 

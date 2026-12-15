@@ -14,13 +14,13 @@ Ask the tutor to plot a function, compare several curves or draw points and vect
 
 Select **Read alongside** to keep the PDF beside the conversation. On narrow screens the book sits above chat. The reader keeps its page while you type and send answers. With Poppler installed (pdftotext and pdftoppm), Folio renders pages locally with a chapter and page menu and zoom controls. Use **Open PDF** to search, select text or follow links. Without Poppler, Folio uses the browser’s PDF viewer. Use **Book** for a larger view and the LaTeX diff.
 
-Ask for a chapter change in chat or choose **Edit book** below the message box to pick a chapter and send a precise instruction. Folio keeps your unfinished answer while you compose an edit. Requests create a draft for one chapter at a time. Select **Review draft**, compare it with the current PDF and accept or discard the change. An edit request earns no points.
+Ask for a chapter change in chat or choose **Edit book** below the message box to pick a chapter and send a precise instruction. Folio keeps your unfinished answer while you compose an edit. Choose **Whole book** or a starting chapter. The editor can coordinate changes across several chapters in a single draft. Select **Review draft**, compare it with the current PDF and accept or discard the change. An edit request earns no points.
 
 Click the model name below the message box to choose a model, reasoning effort and speed for the session. Choices come from your local Codex catalog. Faster tiers can consume more of your allowance. Speed applies to tutor replies. The editor uses the selected model and effort at its usual speed. A live indicator shows elapsed time and available activity labels. Expand the timing above a reply to see activities and a link to new notes when available. Private reasoning and raw tool outputs stay out of the interface.
 
 ## Start locally
 
-Use Python 3.10+, Pandoc 3, a current Codex CLI with `app-server --stdio` and pdfLaTeX. Chat uses bundled KaTeX and its fonts. For expressions outside its vocabulary, Folio keeps Pandoc’s MathML and embeds Latin Modern Math when available. Check `codex login status` and run `codex login` if needed.
+Use Git 2.29+, Python 3.10+, Pandoc 3, a current Codex CLI with `app-server --stdio` and pdfLaTeX. Chat uses bundled KaTeX and its fonts. For expressions outside its vocabulary, Folio keeps Pandoc’s MathML and embeds Latin Modern Math when available. Check `codex login status` and run `codex login` if needed.
 
 ```sh
 python3 folio.py study least-squares --open
@@ -103,19 +103,31 @@ Folio keeps these preferences in the private course's PROJECT_INSTRUCTIONS.md an
 
 By default, a separate Codex editor reviews the book after eight study exchanges. One learner message and its tutor reply count once. Openings, skill navigation, goal reviews and manual edits do not count. A manual draft leaves the automatic count intact. If a draft or another edit is still in progress, the review waits for the next study exchange after it finishes.
 
-The editor weighs the discussion and tutor suggestions together. It follows [BOOK_GUIDE.md](BOOK_GUIDE.md) to select at most one substantial improvement to a chapter. It can leave the manuscript and PDF unchanged. Personal assessments stay out of the book. The tutor receives the editor’s status or change summary on its next turn.
+The editor follows [BOOK_GUIDE.md](BOOK_GUIDE.md). It can leave the manuscript alone, save an idea for later, revise a passage, move a section across chapters or reorganize the manuscript. Each review uses a temporary Codex thread and dedicated tools that work on a private staged copy. The editor can read or search complete chapters, look up archived exchanges and their plots, and compile or inspect the typeset book. It can consult PDF pages in the course’s references/ folder with Poppler. For scans, install Tesseract with English data. OCR can misread equations. Retrieved passages go to the selected Codex model.
 
-The count and saved study notes survive restarts. Automatic reviews use up to 24 unreviewed study records and matching exchanges from the current chat buffer. The buffer holds up to 12 exchanges (40,000 characters total, at most 9,000 per tutor reply). New conversation clears this buffer. The editor does not automatically load archived chats. It receives up to 32,000 characters of related chapters and may only revise a chapter supplied in full. Automatic revisions must preserve labels and pass a PDF build. Book shows the latest diff and an undo action. A compile checks layout and references. Review mathematical correctness yourself.
+The editor can keep three short private pages under .folio/. BOOK_PLAN.md describes the development and where the ideas belong. EDITORIAL_NOTES.md keeps durable preferences and deliberate omissions. BOOK_INBOX.md holds ideas to revisit. Book → Manuscript shows saved pages. Ask for a change using **Edit book**. The tutor receives the review summary on the next turn.
+
+The review count survives restarts. The editor sees the unreviewed study records, recent exchanges, and excerpts of earlier saved exchanges from the batch. It can request complete exchanges by reference. If you turn off transcript saving, the current chat buffer still provides recent exchanges in memory. Existing saved transcripts remain accessible until deleted. An edit request is kept locally while work is in flight or awaiting retry. Personal assessments stay out of the manuscript.
+
+Folio validates the assembled manuscript, preserves chapters tied to skills and checks all internal links. Labels can move across chapters. Removing an existing label triggers a draft for approval. Each changed manuscript must compile successfully before it can be installed. Review mathematical correctness yourself.
 
 ### Reviewing the PDF
 
 Automatic edits accumulate until you select **Approve changes** in the Book tab or the study reader. **Review changes** opens the reader at the first marked page. Use **Next change** to move between marked pages. Approval removes the yellow highlights from the reader and local PDF and keeps the revised text. You can still undo the latest edit.
 
-Manual drafts show the requested chapter’s changes for review. Accepting a draft approves that chapter. Outstanding edits in other chapters remain marked. Discarding a draft preserves the current edition. Review state stays in the private course across restarts.
+Manual drafts can span multiple chapters. Accepting one approves the affected chapters together. Outstanding edits in other chapters remain marked. Discarding a draft preserves the current edition. Review state stays in the private course across restarts.
 
 Highlights compare the typeset words with the approved edition using Poppler’s `pdftotext`. Layout changes, hyphenation and mathematical symbols can affect word matching. **Compare LaTeX** shows exact source changes including deletions, even if highlighting is unavailable. Highlighting never changes the LaTeX manuscript.
 
 Existing courses retain their configured `edit_every`. Use `--edit-every 8` to override an earlier interval or `--edit-every 0` for manual updates only. **Request an edit** lets you preview a draft PDF and accept or discard the change. The editor saves revisions in `.folio/`. The working PDF is `book.pdf` inside the course. Run `python3 folio.py book my-course` to rebuild it after a manual change.
+
+### Recovery and disk use
+
+Each course has a local bare Git repository in .folio/editions.git. It has no remote. It stores the ordered chapter sources and three editorial pages. It never tracks rendered PDFs, reference files, conversations, skill records or credentials. Git reuses unchanged blobs and periodically packs older objects. The first review imports a verified sequence of earlier revisions when available. Older revision files are preserved. Keep a separate backup of the entire course directory, including conventions.tex, course.json and .folio/. Local history cannot recover a lost disk.
+
+**Book → Manuscript → Version history** lets you inspect a source diff or open an older version as a draft. Accepting it creates a new revision and leaves your learning record alone. **Undo last edit** restores the previous sources and editorial pages. Drafts and failed checks remain in local history. An invalid version may have a source diff only. Git history grows with edits. During publication there is one temporary recovery copy of the current PDF.
+
+Folio checkpoints staged changes and keeps the current PDF while it works. If the final validation fails, the editor gets one repair turn. A failed job pauses automatic retries without consuming study exchanges. Choose **Retry review** to resume it. Restarting the app recovers an interrupted publication before loading the book. If another program changed a file involved in an interrupted operation, preserve those edits before resolving the conflict.
 
 ## Updating goals
 

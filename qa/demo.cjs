@@ -109,6 +109,27 @@ async function main() {
   await checking.act("approve-book");
   assert.doesNotMatch(checking.get("reader-pdf").src, /-review/);
   assert.doesNotMatch(checking.get("reader-actions").innerHTML, /Approve changes/);
+  const h = "ab".repeat(20);
+  const archival = {...data, messages:[["Tutor","Ready."]], book: {...data.book, versions:[{id:h, date:17, summary:"Previous <edition>"}],
+    retry:true, editorial:{"BOOK_PLAN.md":"Main <concepts>"}}};
+  const historyUI = page(code.replace(/const D=.+;/, () => "const D=" + JSON.stringify(archival) + ";"),
+    async (_, {body}) => {
+      const req = JSON.parse(body);
+      assert.equal(req.ref,h);
+      if (req.action==="compare-book") return {ok:true,json:async()=>({diff:"+<change>"})};
+      assert.equal(req.action,"restore");
+      return {ok:true,json:async()=>({...archival,book:{...data.book,proposal:{id:"v2",summary:"Restore preview"}}})};
+    });
+  historyUI.act("book");
+  assert.match(historyUI.content(), /Version history/);
+  assert.match(historyUI.content(), /Previous &lt;edition&gt;/);
+  assert.match(historyUI.content(), /Retry review/);
+  assert.match(historyUI.content(), /Main &lt;concepts&gt;/);
+  await historyUI.act("compare/"+h);
+  assert.match(historyUI.get("compare-"+h).innerHTML, /&lt;change&gt;/);
+  await historyUI.act("restore/"+h);
+  assert.match(historyUI.content(), /Restore preview/);
+  assert.match(historyUI.content(), /draft\.pdf/);
   const readerData = {...data, renderPages:true, messages: [["Tutor", "Ready.", null,
     {activity:["Thinking","Writing a response"],seconds:4,approach:"<p>Compare directions.</p>"}]],
     model:"example", effort:"high", speed:"default", models:[{id:"example", name:"Example",
@@ -133,6 +154,7 @@ async function main() {
   const type = value => reader.listeners.input({target:{id:"draft",value}});
   type("My unfinished answer");
   reader.act("edit-book");
+  assert.match(reader.content(), /Whole book/);
   reader.listeners.change({target:{id:"edit-chapter",value:"projection"}});
   type("Clarify this definition.");
   await reader.act("send");

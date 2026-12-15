@@ -14,8 +14,8 @@ Use explicit tutor decisions on learner request or when a concrete need or demon
 
 ## Course and manuscript
 
-Use `python3 folio.py new SLUG` to start or `--from least-squares` to copy a fictional subject. Give each skill a permanent ID, a broad label, an optional mastery description, a chapter label and an optional list of related prerequisites. Define each new term and symbol in context. Keep shared conventions under 3,500 characters and each chapter under 12,500. Read [BOOK_GUIDE.md](BOOK_GUIDE.md) before editing.
+Use `python3 folio.py new SLUG` to start or `--from least-squares` to copy a fictional subject. Give each skill a permanent ID, a broad label, an optional mastery description, a chapter label and an optional list of related prerequisites. Define each new term and symbol in context. Keep shared conventions compact. Organize chapters by mathematical purpose. Read [BOOK_GUIDE.md](BOOK_GUIDE.md) before editing.
 
-Use native LaTeX, one labeled chapter per file. Check neighbouring chapters and preserve cross-references. Keep the main argument coherent and use recurring difficulties to select examples. Leave untested exercises open. Only add material when it improves the book. Record a useful insight at natural pauses. The background editor can update a chapter at the configured interval. Manual proposals require review.
+Use native LaTeX, one labeled chapter per file. Check neighbouring chapters and preserve cross-references. Keep the main argument coherent and use recurring difficulties to select examples. Leave untested exercises open. Only add material when it improves the book. Record a useful insight at natural pauses. The background editor reviews the manuscript at the configured interval. Manual proposals require review. Keep the course-local Git history in .folio/editions.git private and disconnected from GitHub. Never include PDFs, transcripts, references or personal notes in the application repository.
 
 Run `python3 folio.py check SLUG` and `python3 folio.py book SLUG` after manual edits. Run `make test` before releasing app changes. Check that personal data and generated files are excluded from the diff.

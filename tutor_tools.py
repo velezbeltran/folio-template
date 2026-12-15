@@ -52,7 +52,7 @@ TOOLS = [
          "when evidence changes a diagnosis or the learner asks for a review of the notes."),
     tool("request_book_revision", "For an explicit edit request use draft for learner review. "
          "Otherwise use suggest to flag a specific improvement for the next automatic review. "
-         "Identify the chapter by ID and what needs clarification.",
+         "Identify a starting chapter by ID or use * for the whole manuscript. Mention related sections.",
          chapter="string", mode=["draft","suggest"], suggestion="string"),
 ]
 SPECS = {t["name"]: t["inputSchema"] for t in TOOLS + PLANNING}
@@ -152,7 +152,7 @@ class CourseTools:
             self.reflect = True
         elif name == "request_book_revision":
             key = args["chapter"]
-            require(key in c.titles, "Use a listed chapter.")
+            require(key in c.titles or key == "*", "Use a listed chapter ID or * for the whole book.")
             suggestion = goals.clean(args["suggestion"], "book suggestion", 650)
             if args["mode"] == "draft":
                 require(not (self.checks or self.decisions or self.pages or self.note or self.priority or self.reflect),

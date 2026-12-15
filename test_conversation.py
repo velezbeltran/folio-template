@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 import folio
-from test_folio import turn, evidence
+from test_folio import turn, evidence, staged
 
 NOTE = ("update_learner_model", dict(note="Needs practice bounding $x^2$."))
 PLAN = ("update_plan", dict(focus="kernel", next_step="Revisit the kernel proof."))
@@ -146,7 +146,7 @@ class Conversation(unittest.TestCase):
         self.s.editor.interval = 2
         hint = ("request_book_revision",dict(mode="suggest",chapter="coefficients",
                                              suggestion="Motivate the kernel."))
-        with patch("editor.draft",return_value=dict(latex="",summary="Already covered.")) as draft:
+        with patch("editor.draft",side_effect=staged(latex="",summary="Already covered.")) as draft:
             self.run_turn("Have a look at this identity.",NOTE,hint)
             self.run_turn("Good argument.",evidence())
             self.s.editor.worker.join(5)
@@ -159,7 +159,7 @@ class Conversation(unittest.TestCase):
     def test_automatic_review_counts_only_new_study_exchanges(self):
         s = self.s = folio.Session(self.s.c)
         with patch("learning.Memory.reflect"), patch("textbook.compile_pdf") as compile_pdf, \
-                patch("editor.draft", return_value=dict(latex="", summary="Already clear.")) as draft:
+                patch("editor.draft", side_effect=staged(latex="", summary="Already clear.")) as draft:
             with patch.object(s.tutor, "ask", return_value="Welcome."):
                 s.converse("", opening=True)
                 s.converse("Review skills.", review_goals=True)
@@ -200,7 +200,7 @@ class Conversation(unittest.TestCase):
         s.editor.interval = 2
         old = s.c.sources.copy()
         revised = old["projection"] + "\nA missing argument.\n"
-        with patch("editor.draft",return_value=dict(key="projection",latex=revised,summary="Proof.")) as draft, \
+        with patch("editor.draft",side_effect=staged(key="projection",latex=revised,summary="Proof.")) as draft, \
                 patch("textbook.compile_pdf",return_value=b"%PDF"):
             for chapter in ("projection", "coefficients"):
                 self.run_turn("Discussion.", ("request_book_revision",
@@ -215,12 +215,11 @@ class Conversation(unittest.TestCase):
     def test_editor_cannot_replace_a_chapter_it_did_not_receive(self):
         s = self.s
         s.editor.interval = 1
-        with patch("editor.nearby_chapters",return_value={"coefficients":"partial"}), \
-                patch("editor.draft",return_value=dict(key="coefficients",latex="Incomplete",summary="")) as draft, \
-                patch("textbook.compile_pdf") as build:
+        def unread(payload,writer,workshop):
+            workshop.call("write_chapter",dict(chapter="coefficients",latex="Incomplete"))
+        with patch("editor.draft",side_effect=unread), patch("textbook.compile_pdf") as build:
             self.run_turn("Discussion.")
             s.editor.worker.join(5)
-        self.assertNotIn("coefficients", draft.call_args.args[0]["editable_chapters"])
         self.assertIn("complete chapter", s.editor.message)
         self.assertEqual(s.editor.cursor, 0)
         build.assert_not_called()

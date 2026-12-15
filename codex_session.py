@@ -81,6 +81,7 @@ class Codex:
         self.course = course
         self.proc = self.thread = self.directory = None
         self.serial = 0
+        self.turn_timeout = 300
         self.models = []
         self.speed = "default"
         self.activity = ()
@@ -136,7 +137,7 @@ class Codex:
     def _request(self, method, params):
         self.serial += 1
         self._send(id=self.serial, method=method, params=params)
-        deadline = time.monotonic() + (300 if method == "turn/start" else 60)
+        deadline = time.monotonic() + (self.turn_timeout if method == "turn/start" else 60)
         turn_id = None
         output, partial = None, []
         while True:

@@ -217,12 +217,17 @@ def highlight_layer(boxes):
     return "\n".join(lines) + "\n}\n"
 
 
+class Comparison(dict):
+    """A complete older edition, including its original order and any removed chapters."""
+
+
 def review_pdf(name, meta, notes, sources, clean, baseline):
     """Return the review copy and its changed page numbers. Always keep a clean fallback."""
     if not baseline or not shutil.which("pdftotext"):
         return clean, []
     try:
-        before = compile_pdf(name, meta, notes, {**sources, **baseline})
+        old = baseline if isinstance(baseline, Comparison) else {**sources, **baseline}
+        before = compile_pdf(name, meta, notes, old)
         boxes = changed_boxes(before, clean)
         if boxes:
             return compile_pdf(name, meta, notes, sources, highlights=boxes), sorted(boxes)
@@ -257,9 +262,12 @@ def compile_pdf(name, meta, notes, sources, *, highlights=None):
                                  encoding="utf-8", errors="replace")
             if run.returncode:
                 error = next((line for line in run.stdout.splitlines() if line.startswith("! ")), "")
-                raise ValueError("LaTeX could not compile the book. " + error[:180])
-        if re.search(r"undefined references|multiply defined|Overfull \\[hv]box|Missing character:", run.stdout):
-            raise ValueError("Check unresolved references, missing glyphs or overflowing lines in the book.")
+                line = next((line for line in run.stdout.splitlines() if re.match(r"l\.\d+",line)), "")
+                raise ValueError("LaTeX could not compile the book. " + error[:180] + " " + line[:180])
+        errors = [s for s in run.stdout.splitlines() if re.search(
+            r"undefined references|multiply defined|Overfull \\[hv]box|Missing character:", s)]
+        if errors:
+            raise ValueError("LaTeX layout or reference error. " + " ".join(errors)[:400])
         return (wd / "book.pdf").read_bytes()
 
 

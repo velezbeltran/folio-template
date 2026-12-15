@@ -17,6 +17,8 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer as HTTPServer
 
+import editions
+import book_tools
 import goals
 import learning
 import plots
@@ -192,6 +194,8 @@ class Course:
         self.instructions_path = self.root / "PROJECT_INSTRUCTIONS.md"
         self.project_instructions = "" if template else self.read_instructions()
         self.meta = self.read_config()
+        if not template:
+            editions.recover(self.root)
         self.notation, self.paths, self.sources = book.load(self.root, migrate=migrate and not template)
         self.titles = book.index(self.sources)
         self.skills = validate(self.meta, self.titles)
@@ -602,7 +606,8 @@ class Session:
         self.chat = self.chat[-81:]
         if mode == "study":
             # Bound the recent exchange buffer supplied to the book editor.
-            self.conversation.append(dict(ref=ref, learner=text, tutor=answer[:9000], skill=event["skill"]))
+            self.conversation.append(dict(ref=ref, learner=text, tutor=answer[:9000], skill=event["skill"],
+                                          plots=book_tools.figures(self.tools.plots)))
             self.conversation = self.conversation[-12:]
             while len(self.conversation) > 1 and sum(len(x["tutor"]) + len(x["learner"])
                                                      for x in self.conversation) > 40000:
@@ -610,12 +615,13 @@ class Session:
             self.editor.schedule(event["skill"], conversation=self.conversation)
 
     def request_edit(self, chapter, text, answer="", suggestion="", details=None):
-        require(isinstance(chapter, str) and chapter in self.c.titles, "Choose a chapter to edit.")
+        require(isinstance(chapter, str) and (chapter == "*" or chapter in self.c.titles), "Choose a chapter to edit.")
         require(isinstance(text, str) and 0 < len(text.strip()) <= 6000, "Describe the requested edit.")
         learner = render(text)
         self.editor.schedule(self.focus, manual=True, chapter=chapter, request=text,
                              conversation=self.conversation, suggestion=suggestion)
-        notice = "Requested a draft for “" + self.c.titles[chapter] + "”. You can keep studying."
+        notice = ("Requested a draft for the whole book." if chapter=="*" else
+                  "Requested a draft starting with “" + self.c.titles[chapter] + "”.") + " You can keep studying."
         figures = self.tools.plots if answer else []
         self.archive(text, answer or notice, "study" if answer else "editor", self.focus, figures=figures)
         self.chat.append(["You", learner])
@@ -706,8 +712,16 @@ class Session:
             self.request_edit(data.get("chapter"), data.get("text"))
         elif action == "propose":
             self.editor.schedule(self.focus, manual=True, conversation=self.conversation)
-        elif action in ("accept", "discard", "undo", "approve-book"):
-            self.editor.decide(action, data["revision"])
+        elif action == "retry-book":
+            self.editor.schedule(self.focus,conversation=self.conversation,retry=True)
+        elif action == "compare-book":
+            return dict(diff=self.editor.compare(data.get("ref")))
+        elif action == "editions":
+            offset = data.get("offset",0)
+            require(type(offset) is int and offset>=0, "Invalid offset.")
+            return dict(versions=self.editor.history.versions(offset=offset))
+        elif action in ("accept", "discard", "undo", "approve-book", "restore"):
+            self.editor.decide(action, data["revision"], data.get("ref"))
         elif action == "reset":
             self.memory.reflect(self.tutor.model,self.tutor.effort,"reset")
             self.memory.begin()

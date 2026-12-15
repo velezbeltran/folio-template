@@ -25,6 +25,16 @@ def change(action, key="normal", **kwargs):
                    needs=[], reason="The comparison clarifies the main idea."), **kwargs}
 
 
+def staged(latex="", summary="", key=None):
+    def edit(payload,writer,workshop):
+        if latex:
+            name = key or payload.get("key") or next(iter(workshop.original))
+            workshop.call("read_chapter",dict(chapter=name))
+            workshop.call("write_chapter",dict(chapter=name, latex=latex))
+        return dict(summary=summary)
+    return edit
+
+
 def turn(session, text="Would you like an example?", *actions):
     """Exercise real course tool handlers before a mock free-text final message."""
     def respond(payload):
@@ -273,7 +283,7 @@ class CourseTests(unittest.TestCase):
         s = f.Session(self.c)
         old = self.c.sources["projection"]
         revised = old + "\nA clarifying example.\n"
-        with patch("editor.draft", return_value=dict(latex=revised, summary="Added example.")) as edit, \
+        with patch("editor.draft", side_effect=staged(latex=revised, summary="Added example.")) as edit, \
                 patch("textbook.compile_pdf", return_value=b"%PDF"):
             for i in range(8):
                 self.c.record(reply(str(i), recall=True, goal_updates=[change("score", points=4)] if i == 3 else []))
@@ -304,7 +314,7 @@ class CourseTests(unittest.TestCase):
         with patch("textbook.compile_pdf", return_value=b"clean"), patch("textbook.review_pdf", side_effect=marks):
             for key, addition in [("projection","First"), ("projection","Second"), ("coefficients","Third")]:
                 self.c.record(reply(book_topic=key))
-                with patch("editor.draft", return_value=dict(key=key,latex=self.c.sources[key]+addition+"\n",summary=addition)):
+                with patch("editor.draft", side_effect=staged(key=key,latex=self.c.sources[key]+addition+"\n",summary=addition)):
                     s.editor.schedule("normal")
                     s.editor.worker.join(5)
                 self.assertEqual(s.editor.output.read_bytes(), b"marked")
@@ -330,13 +340,13 @@ class CourseTests(unittest.TestCase):
         with patch("textbook.compile_pdf", return_value=b"clean"), patch("textbook.review_pdf", return_value=(b"review",[4])):
             for key in ("projection","coefficients"):
                 self.c.record(reply(book_topic=key))
-                with patch("editor.draft",return_value=dict(key=key,latex=self.c.sources[key]+"New.\n",summary="Edit")):
+                with patch("editor.draft",side_effect=staged(key=key,latex=self.c.sources[key]+"New.\n",summary="Edit")):
                     s.editor.schedule("normal")
                     s.editor.worker.join(5)
             s.editor.decide("undo", s.editor.status()["revision"])
             self.assertEqual(list(s.editor.baseline), ["projection"])
             for action in ("discard","accept"):
-                with patch("editor.draft",return_value=dict(latex=self.c.sources["coefficients"]+"More.\n",summary="Edit")):
+                with patch("editor.draft",side_effect=staged(latex=self.c.sources["coefficients"]+"More.\n",summary="Edit")):
                     s.editor.schedule("normal", manual=True, chapter="coefficients")
                     s.editor.worker.join(5)
                 self.assertEqual(s.editor.pdf(True), b"review")
@@ -346,7 +356,7 @@ class CourseTests(unittest.TestCase):
     def test_editor_conflict_and_compile_failure(self):
         s = f.Session(self.c)
         old = self.c.sources["projection"]
-        with patch("editor.draft", return_value=dict(latex=old+"More.", summary="Change.")):
+        with patch("editor.draft", side_effect=staged(latex=old+"More.", summary="Change.")):
             with patch("textbook.compile_pdf", side_effect=ValueError("bad equation")):
                 s.editor.schedule("normal", manual=True)
                 s.editor.worker.join(5)
@@ -514,14 +524,14 @@ class CourseTests(unittest.TestCase):
                           dict(chapter="projection",mode="suggest",suggestion="Clarify direction."))),
                           turn(s, "How would you choose the scale?")])
         with patch.object(s.tutor, "ask", side_effect=lambda payload: next(responses)(payload)), \
-                patch("editor.draft", return_value=dict(latex="", summary="Already clear.")) as edit:
+                patch("editor.draft", side_effect=staged(latex="", summary="Already clear.")) as edit:
             for question in ("What is a direction?", "Why compare the scales?"):
                 s.run(dict(action="turn", text=question, version=s.generation))
             s.editor.worker.join(5)
             payload = edit.call_args.args[0]
             self.assertEqual(payload["conversation"][0]["learner"], "What is a direction?")
             self.assertEqual(payload["conversation"][1]["tutor"], "How would you choose the scale?")
-            self.assertIn("coefficients", payload["other_chapters"])
+            self.assertIn("coefficients", payload["outline"])
             self.assertNotIn("What is a direction?", self.c.log.read_text())
             s.run(dict(action="reset", version=s.generation))
             self.assertEqual(s.conversation, [])
@@ -535,7 +545,7 @@ class CourseTests(unittest.TestCase):
             request = ("request_book_revision", dict(chapter="coefficients", mode="draft",
                                                       suggestion="Clarify this transition."))
             with patch.object(session.tutor, "ask", side_effect=turn(session, "Let's revise it.",request)), \
-                    patch("editor.draft", return_value=proposed) as draft, \
+                    patch("editor.draft", side_effect=staged(**proposed)) as draft, \
                     patch("textbook.compile_pdf", return_value=b"%PDF"):
                 session.run(dict(action=action, text="Improve the transition.", chapter="coefficients",
                                  version=session.generation))

@@ -45,12 +45,15 @@ function total() {
 function bookInfo() {
   if (demo) return "<p>Read the sample textbook typeset in LaTeX.</p>";
   let cadence = "Manual updates only.";
-  if (book.interval) {
+  if (book.retry) {
+    cadence = "Review paused. Your current PDF is safe. Retry to resume.";
+  } else if (book.interval) {
     cadence = book.progress >= book.interval
       ? (book.busy ? "Review interval reached." : "Review due on the next available study exchange.")
       : `${book.progress ?? 0} of ${book.interval} study exchanges toward the next book review.`;
   }
-  return (book.message ? `<p>${esc(book.message)}</p>` : "") + tiny(cadence);
+  return (book.message ? `<p>${esc(book.message)}</p>` : "") + tiny(cadence) +
+    (book.retry && !book.busy && !book.proposal ? btn("retry-book","Retry review") : "");
 }
 
 function goalChanges(changes, heading = "Skill map updated") {
@@ -104,7 +107,8 @@ function reviewInfo(isDraft) {
     ? `<mark>Changes</mark> on ${count} page${count === 1 ? "" : "s"}`
     : "See the source comparison for deletions or changes without visible highlights.";
   const diff = isDraft ? version.diff : book.changes;
-  return `<div class="book-review">${label}${diff ? `<details class="changes"><summary>Compare LaTeX</summary><pre>${esc(diff)}</pre></details>` : ""}</div>` +
+  const notes = isDraft && version.notes ? `<details class="changes"><summary>Editorial notes</summary><pre>${esc(version.notes)}</pre></details>` : "";
+  return `<div class="book-review">${label}${diff ? `<details class="changes"><summary>Compare LaTeX</summary><pre>${esc(diff)}</pre></details>` : ""}${notes}</div>` +
     (!isDraft && !book.proposal && !book.busy ? btn("approve-book","Approve changes","primary") : "");
 }
 
@@ -194,7 +198,7 @@ function toggleEdit() {
     savedAnswer = draft;
     draft = editText;
     editing = true;
-    editChapter = state.meta.skills.find(s=>s.id === focus)?.chapter || state.chapters[0].id;
+    editChapter = "*";
   }
   paint();
   $("draft").focus({preventScroll:true});
@@ -203,10 +207,11 @@ function toggleEdit() {
 function studyBookTools() {
   if (editing) return `<div class="editor-line">
     <label for="edit-chapter">Edit</label>
-    <select id="edit-chapter">${state.chapters.map((c,i)=>option(c.id,(i+1)+". "+c.title,editChapter)).join("")}</select>
+    <select id="edit-chapter">${option("*","Whole book",editChapter)}${state.chapters.map((c,i)=>option(c.id,(i+1)+". "+c.title,editChapter)).join("")}</select>
     ${btn("edit-book","Cancel","link")}</div>`;
   if (book.proposal) return btn("review-draft","Review draft","link");
   if (book.busy) return tiny("Editing…");
+  if (book.retry) return btn("retry-book","Retry book review","link");
   if (book.unreviewed?.length) return btn("review-book", "Review changes", "review-link");
   return btn("edit-book","Edit book","link");
 }
@@ -233,7 +238,7 @@ function study() {
         <div id="preview-content" dir="auto"></div>
       </details>
       <textarea id="draft" rows="1" maxlength="6000" aria-label="Your message"
-        placeholder="${editing ? "Describe the change you want in this chapter" : planning ? "Describe what you want to master" : "Ask anything or work through an idea"}">${esc(draft)}</textarea>
+        placeholder="${editing ? "Describe the book change, including related chapters" : planning ? "Describe what you want to master" : "Ask anything or work through an idea"}">${esc(draft)}</textarea>
       <button type="submit" aria-label="${editing ? "Request draft" : "Send message"}" title="${editing ? "Request draft" : "Send message"}" id="send" class="primary" ${!draft.trim() || busy ? "disabled" : ""}>
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button></form>
       <div class="tools">${planning ? tiny("Project setup") : editing ? tiny("Draft for review") : `<div class="quick">${goalButton()}<span id="editor-action">${studyBookTools()}</span></div>`}
@@ -264,15 +269,57 @@ function study() {
       <div class="actions">${composer}</div></div>`;
 }
 
+function versionList(rows) {
+  return rows.map(row => `<div class="edition">
+    ${tiny(new Date(row.date*1000).toLocaleString() + " · " + row.id.slice(0,7))}
+    <p>${esc(row.summary)}</p>
+    ${row.id === book.current ? tiny("Current edition") :
+      book.busy || book.proposal ? "" :
+      btn("restore/"+row.id,"Preview version","link") + btn("compare/"+row.id,"Source diff","link")}
+    <div id="compare-${esc(row.id)}" class="changes"></div></div>`).join("");
+}
+
+function editorialHistory() {
+  const notes = Object.entries(book.editorial || {}).filter(([,v]) => v.trim());
+  const names = {"BOOK_PLAN.md":"Book plan","EDITORIAL_NOTES.md":"Editorial decisions","BOOK_INBOX.md":"Ideas to revisit"};
+  const memo = notes.map(([k,v]) => `<details class="editor-memo"><summary>${esc(names[k]||k)}</summary>
+    <div>${esc(v)}</div></details>`).join("");
+  const versions = book.versions || [];
+  const history = versions.length ? `<details class="editions"><summary>Version history</summary>
+    ${tiny("Local to this course. Preview a version before restoring it.")}
+    <div id="editions-list">${versionList(versions)}</div>
+    <div id="older-editions">${versions.length===20 ? btn("older-editions","Earlier versions","link") : ""}</div>
+    </details>` : "";
+  return memo || history ? side("Manuscript",memo + history) : "";
+}
+
+async function showEditions(action) {
+  try {
+    if (action.startsWith("compare/")) {
+      const ref = action.slice(8);
+      const id = "compare-"+ref;
+      if ($(id).innerHTML) { $(id).innerHTML=""; return; }
+      const result = await send("compare-book",{ref});
+      if ($(id)) $(id).innerHTML = `<pre>${esc(result.diff || "No source differences.")}</pre>`;
+      return;
+    }
+    const {versions} = await send("editions",{offset:book.versions.length});
+    book.versions = book.versions.concat(versions);
+    $("editions-list").innerHTML += versionList(versions);
+    if (versions.length < 20) $("older-editions").innerHTML = "";
+  } catch (e) { $("notice").textContent = e.message; }
+}
+
 function bookPage() {
   const showingDraft = preview && book.proposal;
   const url = pdfURL(showingDraft);
+  const contents = (showingDraft ? book.proposal.chapters : book.chapters) || state.chapters;
   const review = book.proposal
     ? `<p>${esc(book.proposal.summary)}</p>${btn("toggle", showingDraft ? "Show current PDF" : "Preview draft")}
      ${btn("accept", "Accept edit", "primary")}${btn("discard", "Discard", "link")}`
     : book.busy
       ? ""
-      : btn("propose", "Request an edit") +
+      : btn("edit-book","Request an edit") + btn("propose","Review manuscript","link") +
         (book.undo ? btn("undo", "Undo last edit", "link") : "");
   const diff = book.proposal || book.unreviewed?.length ? "" : book.diff;
   return `<div class="column">
@@ -282,7 +329,7 @@ function bookPage() {
     </div><aside>
       ${side(
         "Textbook",
-        `<h3>${esc(state.meta.title)}</h3><p>${state.chapters.length} chapters · LaTeX</p>
+        `<h3>${esc(state.meta.title)}</h3><p>${contents.length} chapters · LaTeX</p>
         <a href="${esc(url)}" download="${showingDraft ? "draft" : "textbook"}.pdf">Download PDF</a>`,
       )}
       ${
@@ -297,9 +344,10 @@ function bookPage() {
                   : ""),
             )
       }
+      ${demo ? "" : editorialHistory()}
       ${side(
         "Contents",
-        state.chapters
+        contents
           .map(
             (c, i) => `<p class="outline"><b>${i + 1}</b>${esc(c.title)}</p>`,
           )
@@ -548,6 +596,7 @@ function monitor() {
       if (busy) return monitor();
       const wasEditing = book.busy;
       book = update.book;
+      if (book.chapters) state.chapters = book.chapters;
       if (update.memory) {
         const done = D.memory?.busy && !update.memory.busy;
         D.memory = update.memory;
@@ -613,6 +662,7 @@ async function request(action, params = {}) {
       if (editing) { draft = savedAnswer; editText = ""; editing = false; }
     }
     if (action === "reset") { editing = false; savedAnswer = ""; editText = ""; }
+    if (action === "restore") preview = true;
     if (!book.proposal) preview = false;
     const changes = messages.at(-1)?.[2];
     $("notice").textContent =
@@ -763,7 +813,12 @@ function act(action) {
   if (action === "review-draft") {
     reading = true; preview = true; syncReader(); return;
   }
-  if (action === "edit-book") return toggleEdit();
+  if (action === "edit-book") {
+    if (view === "book") view = "study";
+    return toggleEdit();
+  }
+  if (action.startsWith("restore/")) return request("restore",{ref:action.slice(8)});
+  if (action === "older-editions" || action.startsWith("compare/")) return showEditions(action);
   if (action === "settings") {
     const menu = document.querySelector(".menu[open]");
     if (menu) menu.open = false;

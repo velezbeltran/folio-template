@@ -869,3 +869,11 @@ main.progress {
 .book-review .changes { margin: 4px 0; }
 .book-review pre { max-height: 22vh; overflow: auto; }
 #reader-actions .book-review { max-width: 100%; }
+.editions, .editor-memo { margin: 12px 0; }
+.editions summary, .editor-memo summary { font-weight: 550; cursor: pointer; }
+.editions[open] summary, .editor-memo[open] summary { margin-bottom: 10px; }
+.edition { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; overflow-wrap: anywhere; }
+.edition p { font-size: 14px; margin: 4px 0; line-height: 1.45; }
+.edition .link { margin-right: 10px; font-size: 13px; }
+.editor-memo div { font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.edition .changes pre { max-height: 32vh; overflow: auto; }
