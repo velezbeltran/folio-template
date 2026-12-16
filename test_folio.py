@@ -367,7 +367,7 @@ class CourseTests(unittest.TestCase):
     def test_editor_conflict_and_compile_failure(self):
         s = f.Session(self.c)
         old = self.c.sources["projection"]
-        with patch("editor.draft", side_effect=staged(latex=old+"More.", summary="Change.")):
+        with patch("editor.draft", side_effect=staged(key="projection",latex=old+"More.", summary="Change.")):
             with patch("textbook.compile_pdf", side_effect=ValueError("bad equation")):
                 s.editor.schedule("normal", manual=True)
                 s.editor.worker.join(5)

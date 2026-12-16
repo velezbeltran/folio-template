@@ -108,7 +108,7 @@ async function main() {
   assert.match(checking.get("reader-pdf").src, /-review/);
   await checking.act("approve-book");
   assert.doesNotMatch(checking.get("reader-pdf").src, /-review/);
-  assert.doesNotMatch(checking.get("reader-actions").innerHTML, /Approve changes/);
+  assert.doesNotMatch(checking.get("reader-actions").innerHTML, /Mark reviewed/);
   const h = "ab".repeat(20);
   const editorial = {...data, messages:[["Tutor","Ready.",null,{ref:"prior"}]],
     book:{...data.book, unit:"sessions", interval:10, offer:{summary:"Add one proof."},

@@ -40,6 +40,7 @@ def start(root, use_pair):
                 yield output.getvalue().split()[1], server.handler
             finally:
                 session.tutor.close()
+                session.editor.close()
         return
 
     proc = subprocess.Popen([sys.executable, "folio.py", "study"], cwd=root,
