@@ -103,13 +103,34 @@ async function main() {
     });
   assert.match(checking.content(), /Review changes/);
   checking.act("review-book");
-  assert.match(checking.get("reader-actions").innerHTML,/Approve changes/);
+  assert.match(checking.get("reader-actions").innerHTML,/Mark reviewed/);
   assert.match(checking.get("reader-actions").innerHTML,/&lt;useful&gt;/);
   assert.match(checking.get("reader-pdf").src, /-review/);
   await checking.act("approve-book");
   assert.doesNotMatch(checking.get("reader-pdf").src, /-review/);
   assert.doesNotMatch(checking.get("reader-actions").innerHTML, /Approve changes/);
   const h = "ab".repeat(20);
+  const editorial = {...data, messages:[["Tutor","Ready.",null,{ref:"prior"}]],
+    book:{...data.book, unit:"sessions", interval:10, offer:{summary:"Add one proof."},
+          dialogue:[{role:"Editor",html:"<p>One short proof belongs here.</p>"}]}};
+  const desk = page(code.replace(/const D=.+;/, () => "const D=" + JSON.stringify(editorial) + ";"),
+    async (_, {body}) => {
+      const req = JSON.parse(body);
+      assert.equal(req.action,"editor-chat");
+      assert.equal(req.ref,"prior");
+      assert.equal(req.text,"Explain the change.");
+      return {ok:true,json:async()=>({...editorial,book:{...editorial.book,dialogue:[
+        {role:"Editor",html:"<p>It explains the identity.</p>"}]}})};
+    });
+  desk.listeners.input({target:{id:"draft",value:"Unfinished answer"}});
+  desk.act("share/prior");
+  assert.match(desk.content(),/Approve and apply/);
+  assert.match(desk.content(),/One short proof/);
+  desk.listeners.input({target:{id:"draft",value:"Explain the change."}});
+  await desk.act("send");
+  assert.match(desk.content(),/It explains the identity/);
+  desk.act("study");
+  assert.match(desk.content(),/Unfinished answer/);
   const archival = {...data, messages:[["Tutor","Ready."]], book: {...data.book, versions:[{id:h, date:17, summary:"Previous <edition>"}],
     retry:true, editorial:{"BOOK_PLAN.md":"Main <concepts>"}}};
   const historyUI = page(code.replace(/const D=.+;/, () => "const D=" + JSON.stringify(archival) + ";"),

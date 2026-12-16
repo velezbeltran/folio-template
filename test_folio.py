@@ -280,19 +280,27 @@ class CourseTests(unittest.TestCase):
         self.assertEqual(self.c.snapshot()["mastery"]["points"], 0)
 
     def test_editor_interval_and_undo_after_restart(self):
-        s = f.Session(self.c)
+        s = f.Session(self.c,interval=8)
         old = self.c.sources["projection"]
         revised = old + "\nA clarifying example.\n"
-        with patch("editor.draft", side_effect=staged(latex=revised, summary="Added example.")) as edit, \
-                patch("textbook.compile_pdf", return_value=b"%PDF"):
+        def plan(payload,writer,w):
+            w.call("propose_revision",dict(chapters=["projection"],summary="Add an example."))
+            return "I recommend adding an example."
+        with patch("editor.draft",side_effect=plan) as edit:
             for i in range(8):
                 self.c.record(reply(str(i), recall=True, goal_updates=[change("score", points=4)] if i == 3 else []))
                 s.editor.schedule("normal")
                 if i < 7:
                     edit.assert_not_called()
             s.editor.worker.join(5)
-            self.assertEqual(self.c.sources["projection"], revised)
+            self.assertEqual(self.c.sources["projection"],old)
             edit.assert_called_once()
+        with patch("editor.draft",side_effect=staged(key="projection",latex=revised,summary="Added example.")), \
+                patch("textbook.compile_pdf",return_value=b"%PDF"), \
+                patch("textbook.review_pdf",return_value=(b"%PDF",[1])):
+            s.editor.schedule("normal",manual=True,mode="implement",revision=s.editor.revision())
+            s.editor.worker.join(5)
+            self.assertEqual(self.c.sources["projection"],revised)
             again = f.Session(f.Course("calc"))
             again.editor.decide("undo", again.editor.status()["revision"])
             self.assertEqual(again.c.sources["projection"], old)
@@ -315,8 +323,9 @@ class CourseTests(unittest.TestCase):
             for key, addition in [("projection","First"), ("projection","Second"), ("coefficients","Third")]:
                 self.c.record(reply(book_topic=key))
                 with patch("editor.draft", side_effect=staged(key=key,latex=self.c.sources[key]+addition+"\n",summary=addition)):
-                    s.editor.schedule("normal")
+                    s.editor.schedule("normal",manual=True,chapter=key)
                     s.editor.worker.join(5)
+                    s.editor.decide("accept",s.editor.revision())
                 self.assertEqual(s.editor.output.read_bytes(), b"marked")
                 self.assertEqual(s.editor.baseline[key], initial[key])
             again = f.Session(f.Course("calc"))
@@ -341,8 +350,9 @@ class CourseTests(unittest.TestCase):
             for key in ("projection","coefficients"):
                 self.c.record(reply(book_topic=key))
                 with patch("editor.draft",side_effect=staged(key=key,latex=self.c.sources[key]+"New.\n",summary="Edit")):
-                    s.editor.schedule("normal")
+                    s.editor.schedule("normal",manual=True,chapter=key)
                     s.editor.worker.join(5)
+                    s.editor.decide("accept",s.editor.revision())
             s.editor.decide("undo", s.editor.status()["revision"])
             self.assertEqual(list(s.editor.baseline), ["projection"])
             for action in ("discard","accept"):
@@ -351,7 +361,8 @@ class CourseTests(unittest.TestCase):
                     s.editor.worker.join(5)
                 self.assertEqual(s.editor.pdf(True), b"review")
                 s.editor.decide(action, s.editor.status()["revision"])
-                self.assertEqual(list(s.editor.baseline), ["projection"])
+                wanted = ["projection"] if action=="discard" else ["projection","coefficients"]
+                self.assertEqual(list(s.editor.baseline), wanted)
 
     def test_editor_conflict_and_compile_failure(self):
         s = f.Session(self.c)

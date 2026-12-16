@@ -31,7 +31,7 @@ from mastery import OUTCOMES, overview, assessments
 
 ROOT = Path(__file__).resolve().parent
 ANCHOR = book.ID
-DEFAULT_EDIT_EVERY = 8
+DEFAULT_REVIEW_SESSIONS = 10
 
 
 def require(ok, message):
@@ -169,7 +169,7 @@ def new_course(name, *, source=None, title=None, goal=None):
                 require(not item.is_symlink(), "Keep template files inside their folder.")
                 shutil.copyfile(item, folder / item.relative_to(original))
         else:
-            meta = dict(title=title, goal=goal, skill_format=2, edit_every=DEFAULT_EDIT_EVERY, planning=True, outline=[],
+            meta = dict(title=title, goal=goal, skill_format=2, review_sessions=DEFAULT_REVIEW_SESSIONS, planning=True, outline=[],
                         skills=[dict(id="explain", label="Agree on a skill map", chapter="start", needs=[])])
             (folder / "course.json").write_text(
                 json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -316,7 +316,7 @@ class Course:
             if name in answer:
                 e[name] = answer[name][:650]
         today = dt.date.today()
-        e.update(date=today.isoformat(), skill_format=2, ratings={}, changes=[], review_goals=review_goals)
+        e.update(date=today.isoformat(), study_time=int(time.time()), skill_format=2, ratings={}, changes=[], review_goals=review_goals)
         if answer.get("redirect"):
             e["redirect"] = True
         proposed = answer.get("goal_updates", [])
@@ -470,7 +470,7 @@ Answer conversationally. Leave diagnosis and assessment for the study session.""
 
 
 class Session:
-    def __init__(self, course, model=MODEL, effort=EFFORT, interval=None):
+    def __init__(self, course, model=MODEL, effort=EFFORT, interval=None, sessions=None):
         self.c = course
         self.focus = self.resume_focus()
         self.chat = []
@@ -482,9 +482,13 @@ class Session:
         self.memory = learning.Memory(course)
         self.warning = ""
         self.proposal = None
-        every = course.meta.get("edit_every", DEFAULT_EDIT_EVERY) if interval is None else interval
+        # Explicit exchange intervals remain available for older launchers.
+        every = interval if interval is not None else sessions
+        if every is None:
+            every = 0 if course.meta.get("edit_every")==0 else course.meta.get("review_sessions",DEFAULT_REVIEW_SESSIONS)
         require(type(every) is int and every >= 0, "Choose a nonnegative editor interval.")
-        self.editor = Editor(course, model, effort, every, memory=self.memory)
+        self.editor = Editor(course, model, effort, every, memory=self.memory,
+                             unit="exchanges" if interval is not None else "sessions")
 
         self.tools = tutor_tools.CourseTools(self.memory, self.editor, self.prepare_map)
         self.tutor.tools = tutor_tools.PLANNING if planning else tutor_tools.TOOLS
@@ -512,17 +516,34 @@ class Session:
         return dict(notes, learner_html=render(notes["learner"]) if notes["learner"] else "",
                     plan_html=render(notes["plan"]) if notes["plan"] else "")
 
+    def book_view(self, limit=60):
+        with self.editor.lock:
+            status = self.editor.status()
+            status["dialogue"] = [dict(role=m["role"],html=render(m["text"]),at=m["at"])
+                                  for m in self.editor.messages[-limit:]]
+            status["older"] = max(0,len(self.editor.messages)-limit)
+            status["shelf"] = [dict(id=v["id"],summary=v["summary"],
+                                    stale=(v["draft"] or v["offer"])["base"]!=self.editor.digest())
+                               for v in self.editor.shelf]
+            if status["offer"]:
+                status["offer"] = dict(status["offer"],html=render(status["offer"]["summary"]))
+            if status["proposal"]:
+                item = status["proposal"]
+                status["proposal"] = dict(item,html=render(item["summary"]))
+            return status
+
     def view(self):
         state = self.c.snapshot()
         for stat in state["stats"].values():
             stat["notes_html"] = render(stat["notes"]) if stat["notes"] else ""
             reason = (stat["judgment"] or {}).get("reason") or (stat["initial"] or {}).get("evidence", "")
             stat["reason_html"] = render(reason) if reason else ""
+        book_state = self.book_view()
         return dict(mode="live", memory=self.memory_view(), warning=self.warning, state=state, version=self.generation, plan=self.proposal,
                     project_instructions=self.c.project_instructions,
-                    focus=self.focus, messages=self.chat, book=self.editor.status(),
-                    model=self.tutor.model, effort=self.tutor.effort,
-                    models=self.tutor.models, speed=self.tutor.speed)
+                    focus=self.focus, messages=self.chat, book=book_state,
+                    model=self.tutor.model if self.tutor.model!="auto" else book_state["model"],
+                    effort=self.tutor.effort, models=self.tutor.models or book_state["models"], speed=self.tutor.speed)
 
     def prepare_map(self, items):
         require(0 < len(items) <= 80, "Propose a small map of broad skills.")
@@ -598,6 +619,8 @@ class Session:
                 self.receipt = dict(saved=changes, notes=list(self.tools.pages), evidence=list(self.tools.checks))
             if self.tools.note or self.tools.priority or self.tools.pages or self.tools.checks:
                 details["memory"] = True
+            if mode == "study":
+                details["ref"] = ref
             self.focus = event["next_focus"]
             self.chat.append(["You", learner])
             self.archive(text, answer, "review" if review_goals else "study", event["skill"], ref, figures=self.tools.plots)
@@ -623,7 +646,7 @@ class Session:
         notice = ("Requested a draft for the whole book." if chapter=="*" else
                   "Requested a draft starting with “" + self.c.titles[chapter] + "”.") + " You can keep studying."
         figures = self.tools.plots if answer else []
-        self.archive(text, answer or notice, "study" if answer else "editor", self.focus, figures=figures)
+        # Editor conversations are kept apart from assessment evidence.
         self.chat.append(["You", learner])
         if answer:
             self.chat.append(["Tutor", plots.insert(render(answer), figures), None, details])
@@ -673,12 +696,19 @@ class Session:
             self.memory.reflect(self.tutor.model,self.tutor.effort)
             return self.view()
         if action == "configure":
+            if not self.tutor.models:
+                self.tutor.models = self.editor.status()["models"]
             self.tutor.configure(data.get("model"), data.get("effort"), data.get("speed"))
             self.editor.model, self.editor.effort = self.tutor.model, self.tutor.effort
+            self.editor.speed = self.tutor.speed
             self.generation = secrets.token_hex(10)
             return self.view()
         if action == "status":
-            return dict(book=self.editor.status(),memory=self.memory_view())
+            return dict(book=self.book_view(),memory=self.memory_view())
+        if action == "editor-history":
+            limit = data.get("limit")
+            require(type(limit) is int and limit > 0, "Choose the number of messages.")
+            return dict(book=self.book_view(limit))
         if action == "instructions":
             self.c.save_instructions(data.get("text"))
             self.generation = secrets.token_hex(10)
@@ -710,8 +740,28 @@ class Session:
             self.converse("I'd like to explore this instead. " + self.c.skills[key]["label"] + ".", redirect=True)
         elif action == "edit":
             self.request_edit(data.get("chapter"), data.get("text"))
-        elif action == "propose":
-            self.editor.schedule(self.focus, manual=True, conversation=self.conversation)
+        elif action in ("propose","editor-chat","preview-plan","apply-plan"):
+            mode = {"propose":"review","editor-chat":"discuss","preview-plan":"preview","apply-plan":"implement"}[action]
+            revision = data.get("revision")
+            self.editor.check_revision(revision)
+            if action in ("preview-plan","apply-plan"):
+                require(self.editor.offer and not self.editor.pending,"No current recommendation.")
+            request = data.get("text","").strip() if mode=="discuss" else ""
+            if mode=="discuss":
+                require(request,"Enter a message for the editor.")
+            conversation = self.conversation if mode=="review" else []
+            if mode=="discuss" and data.get("ref"):
+                ref = data["ref"]
+                row = next((r for r in self.conversation if r["ref"]==ref),None)
+                if not row:
+                    hits = self.memory.search(ref=ref)
+                    require(hits,"The referenced study exchange is unavailable.")
+                    row = next(x for x in self.memory.rows(hits[0]["id"]) if x["ref"]==ref)
+                conversation = [row]
+            self.editor.schedule(self.focus, manual=True, mode=mode, revision=revision, request=request,
+                                 chapter=data.get("chapter") or "*", conversation=conversation)
+        elif action=="editor-cadence":
+            self.editor.configure(data["revision"],data["unit"],data["interval"])
         elif action == "retry-book":
             self.editor.schedule(self.focus,conversation=self.conversation,retry=True)
         elif action == "compare-book":
@@ -720,8 +770,10 @@ class Session:
             offset = data.get("offset",0)
             require(type(offset) is int and offset>=0, "Invalid offset.")
             return dict(versions=self.editor.history.versions(offset=offset))
-        elif action in ("accept", "discard", "undo", "approve-book", "restore"):
+        elif action in ("accept", "discard", "undo", "approve-book", "restore", "dismiss", "defer", "reopen"):
             self.editor.decide(action, data["revision"], data.get("ref"))
+            if action in ("accept","discard","defer","dismiss"):
+                self.editor.schedule(self.focus, conversation=self.conversation)
         elif action == "reset":
             self.memory.reflect(self.tutor.model,self.tutor.effort,"reset")
             self.memory.begin()
@@ -802,8 +854,11 @@ def reader_html(pdf, token, changed=()):
             .replace("<!--OPTIONS-->", "".join(options)).replace("<!--PAGES-->", "".join(images)))
 
 
-def serve(course, open_browser=False, **options):
+def serve(course, open_browser=False, review_book=False, **options):
     session = Session(course, **options)
+    if review_book and not course.meta.get("planning") and not (
+            session.editor.pending or session.editor.offer or session.editor.failure):
+        session.editor.schedule(session.focus, manual=True, mode="review")
     token = secrets.token_urlsafe()
     # Allow the PDF and activity indicator to load during a long Codex turn.
     turns = threading.Lock()
@@ -891,7 +946,7 @@ def serve(course, open_browser=False, **options):
         print("Open http://"+host+"/"+token+" in one tab. Stop with Ctrl+C.",flush=True)
         if open_browser:
             import webbrowser
-            webbrowser.open("http://" + host + "/" + token)
+            webbrowser.open("http://" + host + "/" + token + ("#book" if review_book else ""))
         try:
             srv.serve_forever()
         except KeyboardInterrupt:
@@ -901,6 +956,7 @@ def serve(course, open_browser=False, **options):
                 session.tutor.close()
             if session.editor.worker:
                 session.editor.worker.join()
+            session.editor.close()
             if session.memory.worker:
                 session.memory.worker.join()
 
@@ -920,7 +976,7 @@ def demo():
         ("intuition", "I'd like to start with the geometry.", r"Imagine walking along the same line in steps of length one or two. A destination fixes how far you travel. Does it tell you how many steps of each length you took?")]:
         choices[key] = [["You", render(text)], ["Tutor", render(reply)]]
     return dict(mode="demo", state=initial, focus="kernel", messages=[["Tutor", hello]],
-                choices=choices, book=dict(interval=DEFAULT_EDIT_EVERY, busy=False, revision="sample", message=""))
+                choices=choices, book=dict(interval=DEFAULT_REVIEW_SESSIONS, busy=False, revision="sample", message=""))
 
 
 def main():
@@ -944,7 +1000,10 @@ def main():
             cmd.add_argument("--open", action="store_true", help="Open the local study page in the browser")
             cmd.add_argument("--model", default=MODEL)
             cmd.add_argument("--effort", default=EFFORT, choices=["low", "medium", "high", "xhigh"])
-            cmd.add_argument("--edit-every", type=int, help="Study exchanges per book review, 0 for manual only")
+            cadence = cmd.add_mutually_exclusive_group()
+            cadence.add_argument("--edit-every", type=int, help="Initial exchange interval, 0 for manual only")
+            cadence.add_argument("--review-sessions", type=int, help="Initial session interval, default 10")
+            cmd.add_argument("--review-book", action="store_true",help="Invite an editorial review on launch")
         else:
             cmd.add_argument("--template", action="store_true", help="Use the published template")
     args = parser.parse_args()
@@ -969,7 +1028,8 @@ def main():
             if not local.exists() and course_path(args.course, template=True).is_dir():
                 print("Created a personal copy in", new_course(args.course, source=args.course))
             serve(Course(args.course, migrate=True), model=args.model,
-                  effort=args.effort, interval=args.edit_every, open_browser=args.open)
+                  effort=args.effort, interval=args.edit_every, sessions=args.review_sessions,
+                  review_book=args.review_book, open_browser=args.open)
             return
         template = args.template or not local.exists()
         course = Course(args.course, template=template)

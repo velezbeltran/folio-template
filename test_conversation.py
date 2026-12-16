@@ -154,10 +154,11 @@ class Conversation(unittest.TestCase):
         self.assertEqual(payload["key"],"coefficients")
         self.assertEqual(payload["suggestion"],hint[1]["suggestion"])
         self.assertTrue(payload["teaching_notes"]["updates"])
-        self.assertEqual(folio.context(self.s,False,False,"Why?")["book_update"],"Already covered.")
+        self.assertEqual(self.s.editor.messages[-1]["text"],"Already covered.")
+        self.assertIn("Review complete",folio.context(self.s,False,False,"Why?")["book_update"])
 
     def test_automatic_review_counts_only_new_study_exchanges(self):
-        s = self.s = folio.Session(self.s.c)
+        s = self.s = folio.Session(self.s.c,interval=8)
         with patch("learning.Memory.reflect"), patch("textbook.compile_pdf") as compile_pdf, \
                 patch("editor.draft", side_effect=staged(latex="", summary="Already clear.")) as draft:
             with patch.object(s.tutor, "ask", return_value="Welcome."):
@@ -168,7 +169,7 @@ class Conversation(unittest.TestCase):
                 self.run_turn(f"Explanation {i}")
             self.assertEqual(s.editor.status()["progress"], 4)
             draft.assert_not_called()
-            s = self.s = folio.Session(folio.Course("sample"))
+            s = self.s = folio.Session(folio.Course("sample"),interval=8)
             self.assertEqual(s.editor.status()["progress"], 4)
             s.request_edit("projection", "Check the notation.")
             s.editor.worker.join(5)
@@ -199,9 +200,10 @@ class Conversation(unittest.TestCase):
         s = self.s
         s.editor.interval = 2
         old = s.c.sources.copy()
-        revised = old["projection"] + "\nA missing argument.\n"
-        with patch("editor.draft",side_effect=staged(key="projection",latex=revised,summary="Proof.")) as draft, \
-                patch("textbook.compile_pdf",return_value=b"%PDF"):
+        def suggest(context,writer,w):
+            w.call("propose_revision",dict(chapters=["projection"],summary="Add a missing argument."))
+            return "I recommend explaining the projection proof first."
+        with patch("editor.draft",side_effect=suggest) as draft:
             for chapter in ("projection", "coefficients"):
                 self.run_turn("Discussion.", ("request_book_revision",
                               dict(mode="suggest", chapter=chapter, suggestion="Explain " + chapter)))
@@ -209,8 +211,9 @@ class Conversation(unittest.TestCase):
         payload = draft.call_args.args[0]
         self.assertEqual([x["insight"] for x in payload["batch"]],
                          ["Explain projection", "Explain coefficients"])
-        self.assertEqual(payload["key"], "coefficients")
-        self.assertEqual(s.c.sources, dict(old, projection=revised))
+        self.assertEqual(payload["key"], "*")
+        self.assertEqual(s.editor.offer["chapters"],["projection"])
+        self.assertEqual(s.c.sources,old)
 
     def test_editor_cannot_replace_a_chapter_it_did_not_receive(self):
         s = self.s
@@ -218,7 +221,7 @@ class Conversation(unittest.TestCase):
         def unread(payload,writer,workshop):
             workshop.call("write_chapter",dict(chapter="coefficients",latex="Incomplete"))
         with patch("editor.draft",side_effect=unread), patch("textbook.compile_pdf") as build:
-            self.run_turn("Discussion.")
+            s.editor.schedule("normal",manual=True)
             s.editor.worker.join(5)
         self.assertIn("complete chapter", s.editor.message)
         self.assertEqual(s.editor.cursor, 0)

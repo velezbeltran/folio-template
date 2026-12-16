@@ -46,7 +46,7 @@ for line in sys.stdin:
         assert data["threadId"] == thread and data["effort"] == "high"
         text = data["input"][0]["text"]
         calls = []
-        if editor or reflector:
+        if reflector:
             assert "outputSchema" in data
             context = json.loads(text)
         else:
@@ -58,14 +58,23 @@ for line in sys.stdin:
             answer = dict(learner="Distinguish projections from coefficients.", plan="Try another example.")
         elif editor:
             assert "project_instructions" not in context
-            assert context["conversation"][-1]["learner"] == "Study $x^2$."
-            assert context["conversation"][-1]["tutor"] == "What is $x^2$?"
             assert "projection" in context["outline"]
-            assert "picture" in context["environments"]
-            calls.append(("read_chapter",dict(chapter="coefficients")))
-            calls.append(("edit_passage",dict(chapter="coefficients",old=r"\label{coefficients}",
-                                                replacement=r"\label{coefficients}"+"\nAn added observation.")))
-            answer = dict(summary="Added an observation.")
+            mode = context["operation"]
+            if mode=="review":
+                if turns==1:
+                    assert context["conversation"][-1]["learner"]=="Study $x^2$."
+                    assert context["conversation"][-1]["tutor"]=="What is $x^2$?"
+                    assert "picture" in context["environments"]
+                calls.append(("propose_revision",dict(summary="Add an observation.",chapters=["coefficients"])))
+                answer = "I suggest adding an observation."
+            elif mode=="discuss":
+                assert turns==2 and context["active_plan"]
+                answer = "It connects the two chapters."
+            else:
+                calls.append(("read_chapter",dict(chapter="coefficients")))
+                calls.append(("edit_passage",dict(chapter="coefficients",old=r"\label{coefficients}",
+                                                    replacement=r"\label{coefficients}"+"\nAn added observation.")))
+                answer = "Added an observation."
         else:
             assert (turns == 1) == context.get("opening",False)
             answer = "Where would you like to begin?" if turns == 1 else "What is $x^2$?"
@@ -90,7 +99,7 @@ for line in sys.stdin:
                 calls.append(("update_goal",dict(action="add", id="contrast", label="Compare two fits",
                               chapter="projection",
                               reason="A direct comparison will test the geometric argument.")))
-        if editor or reflector:
+        if reflector:
             assert set(data["outputSchema"]["required"]) == set(answer)
             answer = json.dumps(answer)
         turn = str(turns)
