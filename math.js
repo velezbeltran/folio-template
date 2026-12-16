@@ -90,7 +90,8 @@ function schedulePreview(now = false) {
   clearTimeout(previewTimer);
   const pane = $("math-preview");
   if (!pane?.addEventListener) return;
-  if (!/[$]|\\[([]/.test(draft)) {
+  const value = typeof view !== "undefined" && view === "book" ? editorDraft : draft;
+  if (!/[$]|\\[([]/.test(value)) {
     pane.hidden = true;
     $("preview-content").replaceChildren();
     return;
@@ -102,7 +103,7 @@ function schedulePreview(now = false) {
     const thread = document.querySelector(".thread");
     const tail = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 10;
     const body = document.createDocumentFragment();
-    pane.hidden = !composeMath(body, draft, true);
+    pane.hidden = !composeMath(body, value, true);
     area.replaceChildren(body);
     if (stick) area.scrollTop = area.scrollHeight;
     if (tail) thread.scrollTop = thread.scrollHeight;

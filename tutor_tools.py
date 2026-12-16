@@ -157,7 +157,7 @@ class CourseTools:
             if args["mode"] == "draft":
                 require(not (self.checks or self.decisions or self.pages or self.note or self.priority or self.reflect),
                         "Keep a draft request separate from learning updates.")
-                require(not self.editor.busy and not self.editor.pending, "Finish the current draft first.")
+                require(not self.editor.busy, "The editor is working. Please try again shortly.")
                 self.chapter = key
             else:
                 require(self.editor.interval, "Automatic book review is off.")

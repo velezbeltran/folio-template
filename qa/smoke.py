@@ -40,6 +40,7 @@ def start(root, use_pair):
                 yield output.getvalue().split()[1], server.handler
             finally:
                 session.tutor.close()
+                session.editor.close()
         return
 
     proc = subprocess.Popen([sys.executable, "folio.py", "study"], cwd=root,
@@ -88,7 +89,8 @@ def check(root, url, handler):
     version, revision = state["version"], state["book"]["revision"]
     chapter = root / "courses/least-squares/book/02-coefficients.tex"
     initial = chapter.read_bytes()
-    for action in ("start", "instructions", "turn", "turn", "goals", "propose", "discard", "propose", "accept", "undo", "reset"):
+    for action in ("start", "instructions", "turn", "turn", "goals", "propose", "editor-chat",
+                   "preview-plan", "discard", "propose", "apply-plan", "approve-book", "undo", "reset"):
         request(action, "https://example.org", 403)
         result = request(action)
         version = result["version"]
@@ -118,11 +120,15 @@ def check(root, url, handler):
         if action == "goals":
             assert result["messages"][-1][2][0]["after"] == "Compare two fits"
             assert result["state"]["stats"]["contrast"]["level"] == 0
-        if action == "propose":
+        if action in ("propose","editor-chat","preview-plan","apply-plan"):
             deadline = time.monotonic()+60
             while info["busy"] and time.monotonic() < deadline:
                 time.sleep(0.15)
                 info = request("status")["book"]
+            assert not info["busy"] and not info["retry"],info
+        if action in ("propose","editor-chat"):
+            assert info["offer"] and not info["proposal"] and chapter.read_bytes()==initial
+        if action=="preview-plan":
             assert info["proposal"] and "An added observation." in info["proposal"]["diff"], info
             assert request(suffix="/draft.pdf").startswith(b"%PDF")
             if state["renderPages"]:
@@ -130,9 +136,11 @@ def check(root, url, handler):
                 draft_view = request(suffix="/draft.pdf/read?v=preview")
                 assert b"page-1.png" in draft_view and b"Changes</option>" in draft_view
                 assert request(suffix="/draft.pdf/page-1.png").startswith(b"\x89PNG")
-        if action in ("accept", "discard", "undo"):
-            assert (chapter.read_bytes() != initial) == (action == "accept")
-        if action == "accept":
+        if action in ("apply-plan", "discard", "undo"):
+            assert (chapter.read_bytes() != initial) == (action == "apply-plan")
+            if action=="apply-plan":
+                assert "coefficients" in info["unreviewed"]
+        if action == "approve-book":
             assert not info["unreviewed"] and not info["pages"]
             assert request(suffix="/book.pdf?v=updated").startswith(b"%PDF")
             if state["renderPages"]:
@@ -165,7 +173,7 @@ def main():
         sys.exit("Run this optional test on macOS, Linux or WSL.")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        for name in ("folio.py", "ui.html", "reader.html", "style.css", "app.js", "math.js", "plots.py", "TUTOR.md", "BOOK_GUIDE.md", "textbook.py", "codex_session.py", "mastery.py", "goals.py", "editor.py", "editions.py", "book_tools.py", "learning.py", "tutor_tools.py", "skill_memory.py"):
+        for name in ("folio.py", "ui.html", "reader.html", "style.css", "app.js", "math.js", "plots.py", "TUTOR.md", "BOOK_GUIDE.md", "textbook.py", "codex_session.py", "mastery.py", "goals.py", "editor.py", "editorial.py", "EDITOR.md", "editions.py", "book_tools.py", "learning.py", "tutor_tools.py", "skill_memory.py"):
             shutil.copyfile(SRC / name, root / name)
         shutil.copytree(SRC / "vendor", root / "vendor")
         shutil.copytree(SRC / "print", root / "print")

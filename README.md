@@ -1,6 +1,6 @@
 # Folio
 
-Folio is a single-learner study app. Your signed-in Codex CLI runs a conversation and a separate textbook editor. Study follows the [tutor guide](TUTOR.md). A new learner starts with a short diagnostic. A returning learner gets a suggestion based on the latest handoff and tutor notes. You can redirect the conversation, ask for a proof or choose any skill from Progress. Book opens a PDF typeset from the local LaTeX manuscript.
+Folio is a single-learner study app. Your signed-in Codex CLI runs a conversation and a separate textbook editor. Study follows the [tutor guide](TUTOR.md). A new learner starts with a short diagnostic. A returning learner gets a suggestion based on the latest handoff and tutor notes. You can redirect the conversation, ask for a proof or choose any skill from Progress. Book opens a conversation with the editor alongside a PDF typeset from the local LaTeX manuscript.
 
 GitHub Pages serves only **Coming soon** from `docs/`. The public repository contains the reusable app and fictional examples. Keep personal courses outside this repository or in its ignored `courses/` directory. Never put a course, PDF or walkthrough in `docs/`.
 
@@ -14,9 +14,9 @@ Ask the tutor to plot a function, compare several curves or draw points and vect
 
 Select **Read alongside** to keep the PDF beside the conversation. On narrow screens the book sits above chat. The reader keeps its page while you type and send answers. With Poppler installed (pdftotext and pdftoppm), Folio renders pages locally with a chapter and page menu and zoom controls. Use **Open PDF** to search, select text or follow links. Without Poppler, Folio uses the browser’s PDF viewer. Use **Book** for a larger view and the LaTeX diff.
 
-Ask for a chapter change in chat or choose **Edit book** below the message box to pick a chapter and send a precise instruction. Folio keeps your unfinished answer while you compose an edit. Choose **Whole book** or a starting chapter. The editor can coordinate changes across several chapters in a single draft. Select **Review draft**, compare it with the current PDF and accept or discard the change. An edit request earns no points.
+Use **Discuss with editor** to take a specific exchange into the Book tab. You can also ask the tutor for a draft directly. Compare it with the current PDF and request revisions in Book before accepting it.
 
-Click the model name below the message box to choose a model, reasoning effort and speed for the session. Choices come from your local Codex catalog. Faster tiers can consume more of your allowance. Speed applies to tutor replies. The editor uses the selected model and effort at its usual speed. A live indicator shows elapsed time and available activity labels. Expand the timing above a reply to see activities and a link to new notes when available. Private reasoning and raw tool outputs stay out of the interface.
+Click the model name below the message box to choose a model, reasoning effort and speed for the session. Choices come from your local Codex catalog. Faster tiers can consume more of your allowance. The tutor and editor share your model, effort and speed selection for subsequent turns. A live indicator shows elapsed time and available activity labels. Expand the timing above a reply to see activities and a link to new notes when available. Private reasoning and raw tool outputs stay out of the interface.
 
 ## Start locally
 
@@ -34,7 +34,7 @@ The server runs on your computer. Messages, relevant chapters, summaries and evi
 
 ## How tutoring works
 
-The tutor writes ordinary Markdown. A follow-up can be just your message. Folio supplies an opening brief and refreshes relevant context when it changes. The tutor can teach, explain, or ask a question without filling out a form. Only the separate editor and reflection jobs return structured documents.
+The tutor writes ordinary Markdown. A follow-up can be just your message. Folio supplies an opening brief and refreshes relevant context when it changes. The tutor can teach, explain, or ask a question without filling out a form. The editor also uses free-form conversation and dedicated tools. The reflection task returns structured notes.
 
 The [course tools](tutor_tools.py) let the tutor act when it needs to.
 
@@ -101,33 +101,39 @@ Folio keeps these preferences in the private course's PROJECT_INSTRUCTIONS.md an
 
 ## Book updates
 
-By default, a separate Codex editor reviews the book after eight study exchanges. One learner message and its tutor reply count once. Openings, skill navigation, goal reviews and manual edits do not count. A manual draft leaves the automatic count intact. If a draft or another edit is still in progress, the review waits for the next study exchange after it finishes.
+Open **Book** at any time. The editor works alongside the current PDF in a conversation of its own. Use **Discuss** in the reader to quote a passage, or **Discuss with editor** on a study reply to attach the exchange and its figures. You can ask for advice, debate an idea, suggest a change or request a draft. Your unfinished study answer stays in its own composer. Editorial conversations do not affect mastery scores.
 
-The editor follows [BOOK_GUIDE.md](BOOK_GUIDE.md). It can leave the manuscript alone, save an idea for later, revise a passage, move a section across chapters or reorganize the manuscript. Each review uses a temporary Codex thread and dedicated tools that work on a private staged copy. The editor can read or search complete chapters, look up archived exchanges and their plots, and compile or inspect the typeset book. It can consult PDF pages in the course’s references/ folder with Poppler. For scans, install Tesseract with English data. OCR can misread equations. Retrieved passages go to the selected Codex model.
+### When the editor takes the initiative
 
-The editor can keep three short private pages under .folio/. BOOK_PLAN.md describes the development and where the ideas belong. EDITORIAL_NOTES.md keeps durable preferences and deliberate omissions. BOOK_INBOX.md holds ideas to revisit. Book → Manuscript shows saved pages. Ask for a change using **Edit book**. The tutor receives the review summary on the next turn.
+Folio normally invites a review every **10 study sessions**. The first real study exchange in a new conversation or after an hour away starts a session. Opening the app, changing focus, reviewing goals and talking to the editor do not advance the count. Reviews wait while a proposal or draft is open. Study can continue. A successful review covers the study records available when it began. Asking a question or requesting a draft leaves the count alone.
 
-The review count survives restarts. The editor sees the unreviewed study records, recent exchanges, and excerpts of earlier saved exchanges from the batch. It can request complete exchanges by reference. If you turn off transcript saving, the current chat buffer still provides recent exchanges in memory. Existing saved transcripts remain accessible until deleted. An edit request is kept locally while work is in flight or awaiting retry. Personal assessments stay out of the manuscript.
+Use **Book → Options** to choose a different number of sessions, count individual exchanges or turn automatic reviews off. A saved course preference takes priority over the startup defaults. Existing courses with automatic updates disabled stay manual. For other courses, use `--review-sessions 10` or `--edit-every 8` for an initial cadence. Use **Review recent study** for an early review or start with `python3 folio.py study my-course --open --review-book`.
 
-Folio validates the assembled manuscript, preserves chapters tied to skills and checks all internal links. Labels can move across chapters. Removing an existing label triggers a draft for approval. Each changed manuscript must compile successfully before it can be installed. Review mathematical correctness yourself.
+The editor follows [EDITOR.md](EDITOR.md) and [BOOK_GUIDE.md](BOOK_GUIDE.md). It looks across the manuscript, recent discussions, suggestions, references and earlier editorial decisions. It can propose cutting a detour, connecting two proofs, reordering chapters, adding missing material or leaving the book alone. It can inspect the original exchange behind a study record and its plot data. With Poppler installed it can consult individual PDF pages in the course’s `references/` folder. For scans, install Tesseract with English data. Check equations transcribed by OCR.
 
-### Reviewing the PDF
+### Making a decision
 
-Automatic edits accumulate until you select **Approve changes** in the Book tab or the study reader. **Review changes** opens the reader at the first marked page. Use **Next change** to move between marked pages. Approval removes the yellow highlights from the reader and local PDF and keeps the revised text. You can still undo the latest edit.
+A review can update the editor's private notes and propose revisions. It cannot change the manuscript. The proposal describes the plan and the chapters involved. Discuss it in the same chat to refine it.
 
-Manual drafts can span multiple chapters. Accepting one approves the affected chapters together. Outstanding edits in other chapters remain marked. Discarding a draft preserves the current edition. Review state stays in the private course across restarts.
+- **Approve and apply** authorizes the current plan. The editor writes a staged copy, then Folio checks cross-references and compiles it. Changes outside the approved chapters, changes to chapter order or removal of existing labels require a preview. Within a chapter the editor exercises judgment. Choose a preview first if you want to check the exact text.
+- **Preview draft** opens a working PDF beside the discussion. Ask for another pass or compare it with the current edition. **Add to book** installs that draft. **Discard** keeps the current edition.
+- **Defer** saves the idea or draft under **Options**. Reopen it later or discuss it against a newer edition. **Dismiss** closes a recommendation.
 
-Highlights compare the typeset words with the approved edition using Poppler’s `pdftotext`. Layout changes, hyphenation and mathematical symbols can affect word matching. **Compare LaTeX** shows exact source changes including deletions, even if highlighting is unavailable. Highlighting never changes the LaTeX manuscript.
+Every applied revision accumulates yellow highlights against the last reviewed edition. **Mark reviewed** clears the highlights and keeps the new text. **Next change** moves between marked pages. Poppler compares typeset words, so layout changes, hyphenation and mathematical symbols can affect matching. **Compare LaTeX** gives the exact source differences, including deletions. The current PDF is `book.pdf` in the course. Run `python3 folio.py book my-course` to rebuild it after manual changes. Check mathematical correctness before relying on an edit.
 
-Existing courses retain their configured `edit_every`. Use `--edit-every 8` to override an earlier interval or `--edit-every 0` for manual updates only. **Request an edit** lets you preview a draft PDF and accept or discard the change. The editor saves revisions in `.folio/`. The working PDF is `book.pdf` inside the course. Run `python3 folio.py book my-course` to rebuild it after a manual change.
+### Editorial memory
+
+The editor keeps one Codex thread while Folio is running. After a restart, a fresh thread receives the current book outline, recent saved discussion, active proposal or draft and editorial notes. Earlier messages, editions and exchanges are available through tools. **Book → Options** shows the private planning pages. `BOOK_PLAN.md` describes the order of ideas and their prerequisites. `EDITORIAL_NOTES.md` records durable choices and reasons. `BOOK_INBOX.md` holds ideas to revisit.
+
+Conversation saving controls new chat history. When it is off, recent exchanges are available in memory. Existing archives, editorial notes, proposals, drafts and decisions remain local. A request is stored while in flight or awaiting recovery. Codex receives relevant material when it works. Personal assessments stay out of the manuscript.
 
 ### Recovery and disk use
 
 Each course has a local bare Git repository in .folio/editions.git. It has no remote. It stores the ordered chapter sources and three editorial pages. It never tracks rendered PDFs, reference files, conversations, skill records or credentials. Git reuses unchanged blobs and periodically packs older objects. The first review imports a verified sequence of earlier revisions when available. Older revision files are preserved. Keep a separate backup of the entire course directory, including conventions.tex, course.json and .folio/. Local history cannot recover a lost disk.
 
-**Book → Manuscript → Version history** lets you inspect a source diff or open an older version as a draft. Accepting it creates a new revision and leaves your learning record alone. **Undo last edit** restores the previous sources and editorial pages. Drafts and failed checks remain in local history. An invalid version may have a source diff only. Git history grows with edits. During publication there is one temporary recovery copy of the current PDF.
+**Book → Options → Version history** lets you inspect a source diff or open an older version as a draft. Accepting it creates a new revision and leaves your learning record alone. **Undo last edit** restores the previous sources and editorial pages. Drafts and failed checks remain in local history. An invalid version may have a source diff only. Git history grows with edits. During publication there is one temporary recovery copy of the current PDF.
 
-Folio checkpoints staged changes and keeps the current PDF while it works. If the final validation fails, the editor gets one repair turn. A failed job pauses automatic retries without consuming study exchanges. Choose **Retry review** to resume it. Restarting the app recovers an interrupted publication before loading the book. If another program changed a file involved in an interrupted operation, preserve those edits before resolving the conflict.
+Folio checkpoints staged changes and keeps the current PDF while it works. If the final validation fails, the editor gets one repair turn. A failed job pauses automatic retries without consuming study exchanges. Choose **Retry review** to resume it. A failed attempt to apply an approved plan always returns as a preview on retry. Restarting the app recovers an interrupted publication before loading the book. If another program changed a file involved in an interrupted operation, preserve those edits before resolving the conflict.
 
 ## Updating goals
 

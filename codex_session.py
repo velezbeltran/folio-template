@@ -205,7 +205,7 @@ class Codex:
                     return json.loads(output)
                 answer = "\n\n".join(partial + ([output] if output else [])).strip()
                 if not answer:
-                    raise ValueError("Codex returned no tutor message. Try again.")
+                    raise ValueError("Codex returned no message. Try again.")
                 return answer
 
     def start(self):
@@ -223,7 +223,7 @@ class Codex:
         self._request("initialize", {"clientInfo": {"name": "folio", "version": "1.0"},
                                      "capabilities": {"experimentalApi": bool(self.tools)}})
         self._send(method="initialized")
-        if self.requested == "auto" or self.course is not None:
+        if self.requested == "auto" or self.course is not None or self.tools:
             rows = []
             cursor = None
             while True:
@@ -249,7 +249,7 @@ class Codex:
                 self.note("Connecting to Codex")
                 self.start()
             self.note("Thinking")
-            options = dict(serviceTierForTurn=self.speed) if self.course is not None else {}
+            options = dict(serviceTierForTurn=self.speed) if self.course is not None or self.tools else {}
             if fields is None:
                 # Teach in ordinary language. Keep Folio's reference material distinct
                 # from what the learner actually typed. A routine follow-up is text only.
@@ -269,7 +269,7 @@ class Codex:
                 threadId=self.thread, model=self.model, effort=self.effort, input=inputs, **options))
             if fields is None:
                 if not isinstance(result, str) or not result.strip():
-                    raise ValueError("Codex returned no tutor message. Try again.")
+                    raise ValueError("Codex returned no message. Try again.")
                 return result
             if not isinstance(result, dict) or set(result) != set(fields):
                 raise ValueError("Incomplete response from Codex.")

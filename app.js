@@ -27,7 +27,7 @@ let plan = D.plan,
   version = D.version,
   focus = D.focus;
 let book = D.book,
-  view = !state.meta.planning && location.hash === "#progress" ? "progress" : "study",
+  view = !state.meta.planning && ["#book","#progress"].includes(location.hash) ? location.hash.slice(1) : "study",
   busy = false,
   draft = "",
   preview = false;
@@ -50,7 +50,7 @@ function bookInfo() {
   } else if (book.interval) {
     cadence = book.progress >= book.interval
       ? (book.busy ? "Review interval reached." : "Review due on the next available study exchange.")
-      : `${book.progress ?? 0} of ${book.interval} study exchanges toward the next book review.`;
+      : `${book.progress ?? 0} of ${book.interval} study ${book.unit || "exchanges"} toward the next book review.`;
   }
   return (book.message ? `<p>${esc(book.message)}</p>` : "") + tiny(cadence) +
     (book.retry && !book.busy && !book.proposal ? btn("retry-book","Retry review") : "");
@@ -92,7 +92,7 @@ let stage = "Thinking";
 function pdfURL(isDraft) {
   if (demo) return "least-squares.pdf";
   return location.pathname + (isDraft ? "/draft.pdf" : "/book.pdf") +
-    "?v=" + (isDraft ? book.proposal?.id || book.revision : book.revision + (book.unreviewed?.length ? "-review" : ""));
+    "?v=" + (isDraft ? book.proposal?.id || book.revision : (book.pdf_version || book.revision) + (book.unreviewed?.length ? "-review" : ""));
 }
 
 function readerURL(url) {
@@ -109,7 +109,7 @@ function reviewInfo(isDraft) {
   const diff = isDraft ? version.diff : book.changes;
   const notes = isDraft && version.notes ? `<details class="changes"><summary>Editorial notes</summary><pre>${esc(version.notes)}</pre></details>` : "";
   return `<div class="book-review">${label}${diff ? `<details class="changes"><summary>Compare LaTeX</summary><pre>${esc(diff)}</pre></details>` : ""}${notes}</div>` +
-    (!isDraft && !book.proposal && !book.busy ? btn("approve-book","Approve changes","primary") : "");
+    (!isDraft && !book.busy ? btn("approve-book","Mark reviewed","primary") : "");
 }
 
 // Keep the PDF separate so a new reply doesn't reset the page or zoom.
@@ -129,9 +129,9 @@ function syncReader() {
   $("reader-actions").innerHTML = demo ? "" : reviewInfo(isDraft) + (book.proposal
     ? `<div class="draft-summary">${esc(book.proposal.summary)}</div>` +
       btn("toggle", isDraft ? "Current PDF" : "Preview draft") +
-      btn("accept", "Accept edit", "primary") + btn("discard", "Discard", "link")
-    : book.busy ? esc(book.message) : btn("edit-book", editing ? "Cancel edit" : "Request an edit", "link") +
-      (book.undo ? btn("undo", "Undo last edit", "link") : ""));
+      btn("book","Discuss draft","link") + (book.busy ? "" : btn("accept","Add to book","primary"))
+    : book.busy ? esc(book.message) : btn("book",book.offer ? "View recommendation" : "Discuss with editor","link") +
+      (book.undo && !book.offer ? btn("undo", "Undo last edit", "link") : ""));
 }
 
 function option(value, text, selected) {
@@ -209,6 +209,7 @@ function studyBookTools() {
     <label for="edit-chapter">Edit</label>
     <select id="edit-chapter">${option("*","Whole book",editChapter)}${state.chapters.map((c,i)=>option(c.id,(i+1)+". "+c.title,editChapter)).join("")}</select>
     ${btn("edit-book","Cancel","link")}</div>`;
+  if (book.offer) return btn("book","Editor has a suggestion","link");
   if (book.proposal) return btn("review-draft","Review draft","link");
   if (book.busy) return tiny("Editing…");
   if (book.retry) return btn("retry-book","Retry book review","link");
@@ -220,7 +221,7 @@ function study() {
   const transcript = messages
     .map(
       ([role, text, changes, detail]) =>
-        `<article aria-label="${esc(role)}" class="message ${role === "You" ? "user" : ""}">${activityLine(detail)}${role === "Book editor" ? tiny(role) : ""}${text}${goalChanges(changes)}</article>`,
+        `<article aria-label="${esc(role)}" class="message ${role === "You" ? "user" : ""}">${activityLine(detail)}${role === "Book editor" ? tiny(role) : ""}${text}${goalChanges(changes)}${detail?.ref ? btn("share/"+detail.ref,"Discuss with editor","link send-editor") : ""}</article>`,
     )
     .join("");
   let composer;
@@ -232,15 +233,8 @@ function study() {
         btn("example", "Let's try an example", "primary") +
         btn("intuition", "Start with the geometry");
   } else {
-    composer = `${editing ? studyBookTools() : ""}<form id="composer">
-      <details id="math-preview" hidden ${previewOpen ? "open" : ""}>
-        <summary>Math preview<span id="math-hint"></span></summary>
-        <div id="preview-content" dir="auto"></div>
-      </details>
-      <textarea id="draft" rows="1" maxlength="6000" aria-label="Your message"
-        placeholder="${editing ? "Describe the book change, including related chapters" : planning ? "Describe what you want to master" : "Ask anything or work through an idea"}">${esc(draft)}</textarea>
-      <button type="submit" aria-label="${editing ? "Request draft" : "Send message"}" title="${editing ? "Request draft" : "Send message"}" id="send" class="primary" ${!draft.trim() || busy ? "disabled" : ""}>
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button></form>
+    composer = `${editing ? studyBookTools() : ""}${composerBox(draft,editing ? "Request draft" : "Send message",
+      editing ? "Describe the book change, including related chapters" : planning ? "Describe what you want to master" : "Ask anything or work through an idea",busy,"Your message")}
       <div class="tools">${planning ? tiny("Project setup") : editing ? tiny("Draft for review") : `<div class="quick">${goalButton()}<span id="editor-action">${studyBookTools()}</span></div>`}
       <span class="hint">$…$ for math</span>
       ${btn("models", [D.model, D.effort, D.models?.find(m=>m.id===D.model)?.tiers.find(t=>t.id===D.speed)?.name].filter(Boolean).join(" · ") + " ⌄", "model-button link")}</div>`;
@@ -274,7 +268,7 @@ function versionList(rows) {
     ${tiny(new Date(row.date*1000).toLocaleString() + " · " + row.id.slice(0,7))}
     <p>${esc(row.summary)}</p>
     ${row.id === book.current ? tiny("Current edition") :
-      book.busy || book.proposal ? "" :
+      book.busy || book.proposal || book.offer ? "" :
       btn("restore/"+row.id,"Preview version","link") + btn("compare/"+row.id,"Source diff","link")}
     <div id="compare-${esc(row.id)}" class="changes"></div></div>`).join("");
 }
@@ -310,50 +304,123 @@ async function showEditions(action) {
   } catch (e) { $("notice").textContent = e.message; }
 }
 
+let editorDraft = "", sharedExchange = "", bookPane = "chat";
+
+function composerBox(text,label,placeholder,blocked,access=label) {
+  return `<form id="composer">
+      <details id="math-preview" hidden ${previewOpen ? "open" : ""}>
+        <summary>Math preview<span id="math-hint"></span></summary>
+        <div id="preview-content" dir="auto"></div>
+      </details>
+      <textarea id="draft" rows="1" maxlength="6000" aria-label="${esc(access)}"
+        placeholder="${esc(placeholder)}">${esc(text)}</textarea>
+      <button type="submit" aria-label="${esc(label)}" title="${esc(label)}" id="send" class="primary" ${!text.trim() || blocked ? "disabled" : ""}>
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button></form>`;
+}
+
+function decisions() {
+  if (book.busy) return "";
+  const pending = book.proposal;
+  const item = pending || book.offer;
+  if (!item) return "";
+  const title = pending ? "Draft ready" : "Proposed revision";
+  const primary = pending
+    ? btn("accept","Add to book","primary") + btn("toggle",preview?"Current PDF":"Preview draft")
+    : btn("apply-plan","Approve and apply","primary") + btn("preview-plan","Preview draft");
+  return `<section class="decision">
+    <details><summary>${title}</summary><div>${item.html || esc(item.summary)}</div></details>
+    <div class="choice-row">${primary}
+    ${btn("defer","Defer","link")}${pending ? btn("discard","Discard","link") : btn("dismiss","Dismiss","link")}</div>
+    </section>`;
+}
+
+function editorSettings() {
+  const interval = book.interval;
+  const unit = interval ? (book.unit || "exchanges") : "manual";
+  const queue = (book.shelf || []).map(row=>`<div class="saved-idea"><p>${esc(row.summary)}</p>
+    ${!row.stale && !book.offer && !book.proposal ? btn("reopen/"+row.id,"Reopen") : ""}
+    ${btn("revisit/"+row.id,"Discuss again","link")}</div>`).join("");
+  return `<details class="menu book-menu"><summary>Options</summary><aside>
+    ${side("Review schedule", bookInfo() +
+      `<div class="cadence"><input id="cadence" type="number" min="1" max="1000" value="${interval || 10}" aria-label="Review every">
+       <select id="unit" aria-label="Review frequency">${option("sessions","Study sessions",unit)}
+       ${option("exchanges","Exchanges",unit)}${option("manual","Manual only",unit)}</select>
+       ${btn("set-cadence","Save")}</div>
+       <p class="quiet">A new study chat or an hour away starts a session once you exchange messages. Automatic reviews only suggest changes.</p>`)}
+    ${queue ? side("Deferred",queue) : ""}
+    ${book.undo && !book.proposal && !book.offer ? btn("undo","Undo last edit") : ""}
+    ${editorialHistory()}
+    <p class="quiet">Messages follow the conversation saving setting. Plans, drafts, notes and recovery data stay in this course. Codex receives relevant context when it works.</p>
+  </aside></details>`;
+}
+
 function bookPage() {
-  const showingDraft = preview && book.proposal;
-  const url = pdfURL(showingDraft);
-  const contents = (showingDraft ? book.proposal.chapters : book.chapters) || state.chapters;
-  const review = book.proposal
-    ? `<p>${esc(book.proposal.summary)}</p>${btn("toggle", showingDraft ? "Show current PDF" : "Preview draft")}
-     ${btn("accept", "Accept edit", "primary")}${btn("discard", "Discard", "link")}`
-    : book.busy
-      ? ""
-      : btn("edit-book","Request an edit") + btn("propose","Review manuscript","link") +
-        (book.undo ? btn("undo", "Undo last edit", "link") : "");
-  const diff = book.proposal || book.unreviewed?.length ? "" : book.diff;
+  if (demo) return demoBookPage();
+  const isDraft = Boolean(preview && book.proposal);
+  const url = pdfURL(isDraft);
+  const log = (book.dialogue || []).map(m=>m.role==="Folio"
+    ? `<div class="editor-event">${m.html}</div>`
+    : `<article aria-label="${esc(m.role)}" class="message ${m.role==="You"?"user":""}">${m.html}</article>`).join("");
+  const intro = `<div class="editor-start"><h2>What would improve this book?</h2>
+    <p>Ask about a passage or let the editor review your recent study conversations and suggest revisions.</p></div>`;
+  const review = book.busy || book.proposal || book.offer ? "" : btn("propose","Review recent study","link");
+  const wait = book.busy ? `<div class="thinking" role="status" id="editor-stage">${esc(book.activity?.at(-1)||book.message)}</div>` : "";
+  const error = book.retry && !book.busy ? `<div class="editor-event" role="alert">${esc(book.failure)} ${btn("retry-book","Retry review")}</div>` : "";
+  const switcher = `<div class="book-switch">${btn("book-chat","Editor",bookPane==="chat"?"primary":"minor")}
+    ${btn("book-read",isDraft?"Draft PDF":"Textbook",bookPane==="pdf"?"primary":"minor")}</div>`;
+  return `${switcher}<section class="book-column" aria-label="Textbook">
+    <div class="book-toolbar"><strong>${isDraft ? "Draft" : "Current edition"}</strong>
+      ${book.proposal ? btn("toggle",isDraft?"Show current":"Show draft","link") : ""}
+      <a href="${esc(url)}" target="_blank" rel="noopener">Open PDF ↗</a>
+      <a href="${esc(url)}" download="${isDraft?"draft":"textbook"}.pdf">Download</a></div>
+    <iframe class="pdf" id="book-frame" title="Textbook PDF" src="${esc(readerURL(url))}"></iframe>
+    <div id="book-changes">${reviewInfo(isDraft)}</div></section>
+    <section class="dialogue column" aria-label="Book editor">
+    <div class="book-toolbar"><strong>Book editor</strong>${review}${editorSettings()}</div>
+    <div class="thread" aria-live="polite">
+      ${book.older ? btn("older-chat","Earlier messages","link older-chat") : ""}
+      ${log || (!book.busy ? intro : "")}
+      ${wait}${error}
+    </div>
+    <div class="actions">
+      ${decisions()}
+      ${sharedExchange ? `<div class="attached">Study exchange and figures ${btn("detach","Remove","link")}</div>` : ""}
+      ${composerBox(editorDraft,"Send to editor",book.busy ? "Write your next message…" : "Discuss the book or request a change",busy||book.busy)}
+      <div class="tools"><span>${D.memory?.save === false ? "Chat saving off" : "Private editorial conversation"}</span>
+        ${btn("models", [D.model,D.effort,D.models?.find(m=>m.id===D.model)?.tiers.find(t=>t.id===D.speed)?.name].filter(Boolean).join(" · ")+" ⌄","model-button link")}</div>
+    </div></section>`;
+}
+
+function discussPassage(text, page) {
+  if (busy || !text) return;
+  const quote = (preview && book.proposal ? "Draft" : "Current edition")+
+    ", page " + page + "\n> " + text.trim().replace(/\n/g,"\n> ").slice(0,3000) + "\n\n";
+  if (editorDraft.length + quote.length > 6000) {
+    $("notice").textContent = "Shorten the current message or select a shorter passage.";
+    return;
+  }
+  editorDraft = quote + editorDraft;
+  bookPane = "chat";
+  act("book");
+  $("draft").focus({preventScroll:true});
+}
+
+window.addEventListener?.("message", e=>{
+  if (demo || e.origin!==location.origin || e.data?.action!=="discuss-passage") return;
+  const frame = view==="book" ? $("book-frame") : reading && $("reader-pdf");
+  if (frame && e.source===frame.contentWindow && typeof e.data.text==="string" && Number.isInteger(e.data.page))
+    discussPassage(e.data.text, e.data.page);
+});
+
+function demoBookPage() {
   return `<div class="column">
-      <div class="pdfbar">${tiny(showingDraft ? "Draft PDF" : "Current edition")}
-        <a href="${esc(url)}" target="_blank" rel="noopener">Open PDF in a new tab ↗</a></div>
-      <iframe class="pdf" title="Textbook PDF" src="${esc(readerURL(url))}"></iframe>
-    </div><aside>
-      ${side(
-        "Textbook",
-        `<h3>${esc(state.meta.title)}</h3><p>${contents.length} chapters · LaTeX</p>
-        <a href="${esc(url)}" download="${showingDraft ? "draft" : "textbook"}.pdf">Download PDF</a>`,
-      )}
-      ${
-        demo
-          ? ""
-          : side(
-              "Book editor",
-              bookInfo() + reviewInfo(showingDraft) +
-                review +
-                (diff
-                  ? `<details class="changes"><summary>View LaTeX changes</summary><pre>${esc(diff)}</pre></details>`
-                  : ""),
-            )
-      }
-      ${demo ? "" : editorialHistory()}
-      ${side(
-        "Contents",
-        contents
-          .map(
-            (c, i) => `<p class="outline"><b>${i + 1}</b>${esc(c.title)}</p>`,
-          )
-          .join(""),
-      )}
-      ${btn("study", "Return to study →", "link")}
+      <div class="pdfbar">${tiny("Current edition")}
+        <a href="${esc(pdfURL(false))}" target="_blank" rel="noopener">Open PDF in a new tab ↗</a></div>
+      <iframe class="pdf" title="Textbook PDF" src="${esc(pdfURL(false))}"></iframe></div>
+    <aside>${side("Textbook", `<h3>${esc(state.meta.title)}</h3><p>${state.chapters.length} chapters · LaTeX</p>
+      <a href="${esc(pdfURL(false))}" download="textbook.pdf">Download PDF</a>`)}
+      ${side("Contents",state.chapters.map((c,i)=>`<p class="outline"><b>${i+1}</b>${esc(c.title)}</p>`).join(""))}
+      ${btn("study","Return to study →","link")}
     </aside>`;
 }
 
@@ -522,9 +589,8 @@ async function saveSkillNote() {
 }
 
 function paint() {
-  if (!demo && (view === "progress") !== (location.hash === "#progress")) {
-    window.history?.replaceState(null, "", location.pathname + (view === "progress" ? "#progress" : ""));
-  }
+  const hash = view==="study" ? "" : "#"+view;
+  if (!demo && location.hash !== hash) window.history?.replaceState(null,"",location.pathname+hash);
   document.title = state.meta.title + " · Folio";
   $("mode").textContent = demo ? "Offline example" : "Local · Codex";
   $("tabs").innerHTML = (
@@ -534,15 +600,26 @@ function paint() {
       btn(
         v,
         v[0].toUpperCase() + v.slice(1),
-        "tab " + (v === view ? "on" : ""),
+        "tab " + (v === view ? "on" : "") + (v==="book" && (book.offer||book.proposal) ? " has-idea" : ""),
       ),
     )
     .join("");
   const previous = document.querySelector?.(".thread")?.scrollTop;
-  $("app").className = view;
-  $("app").innerHTML = { study, book: bookPage, progress: mastery }[view]();
-  typeset($("app"));
-  if (view === "study" && !demo) {
+  const workspace = $("app");
+  const keepPage = view==="book" && !demo && workspace.querySelector?.("#book-frame");
+  workspace.className = view==="book" && !demo ? "book desk pane-"+bookPane : view;
+  const markup = { study, book: bookPage, progress: mastery }[view]();
+  if (keepPage) {
+    // Replace the conversation and navigation without disturbing PDF scroll or zoom.
+    const temp = document.createElement("template");
+    temp.innerHTML = markup;
+    for (const selector of [".book-switch",".book-column .book-toolbar","#book-changes",".dialogue"])
+      workspace.querySelector(selector).replaceWith(temp.content.querySelector(selector));
+    const source = temp.content.querySelector("#book-frame").getAttribute("src");
+    if (keepPage.getAttribute("src") !== source) keepPage.setAttribute("src",source);
+  } else workspace.innerHTML = markup;
+  typeset(workspace);
+  if ((view === "study" || view==="book") && !demo) {
     $("draft").readOnly = busy;
     resizeDraft($("draft"));
     bindPreview();
@@ -560,9 +637,10 @@ function resizeDraft(el) {
 }
 
 function showLatest() {
-  if (view !== "study") return;
+  if (view !== "study" && view !== "book") return;
   const thread = document.querySelector?.(".thread");
   if (!thread) return;
+  if (view === "book") {thread.scrollTop=thread.scrollHeight; return;}
   const last =
     thread.querySelector(".plan") ||
     [...thread.querySelectorAll(".message")].at(-1);
@@ -594,7 +672,9 @@ function monitor() {
     try {
       const update = await send("status");
       if (busy) return monitor();
-      const wasEditing = book.busy;
+      const wasEditing = book.busy, priorDraft = book.proposal?.id;
+      if (update.book.models?.length && !D.models?.length) D.models = update.book.models;
+      if (D.model==="auto" && update.book.model) D.model=update.book.model;
       book = update.book;
       if (book.chapters) state.chapters = book.chapters;
       if (update.memory) {
@@ -608,15 +688,28 @@ function monitor() {
           $("notice").textContent = D.memory.message;
         }
       }
+      if (book.busy && $("editor-stage"))
+        $("editor-stage").textContent=book.activity?.at(-1) || book.message;
       if (wasEditing && !book.busy) {
-        if (book.proposal && (view === "book" || reading)) preview = true;
-        if (view === "book") paint();
+        if (!book.proposal) preview = false;
+        $("tabs").querySelector?.('[data-do="book"]')?.classList.toggle("has-idea",!!(book.offer||book.proposal));
+        if (book.proposal && book.proposal.id!==priorDraft && (view === "book" || reading)) preview = true;
+        if (view === "book") {
+          const composing = document.activeElement === $("draft");
+          const pos = $("draft").selectionStart;
+          paint();
+          showLatest();
+          if (composing) {
+            $("draft").focus({preventScroll:true});
+            $("draft").setSelectionRange?.(pos,pos);
+          }
+        }
         if (view === "study") {
           if ($("editor-action")) $("editor-action").innerHTML = studyBookTools();
           syncReader();
         }
         if ($("bookState")) $("bookState").innerHTML = bookInfo();
-        $("notice").textContent = book.message;
+        $("notice").textContent = book.retry || (view!=="book" && (book.proposal||book.offer)) ? book.message : "";
       }
     } catch (e) {
       $("notice").textContent = e.message;
@@ -662,7 +755,8 @@ async function request(action, params = {}) {
       if (editing) { draft = savedAnswer; editText = ""; editing = false; }
     }
     if (action === "reset") { editing = false; savedAnswer = ""; editText = ""; }
-    if (action === "restore") preview = true;
+    if (action === "editor-chat") {editorDraft="";sharedExchange="";}
+    if (action === "restore" || action==="reopen") preview = Boolean(book.proposal);
     if (!book.proposal) preview = false;
     const changes = messages.at(-1)?.[2];
     $("notice").textContent =
@@ -686,8 +780,8 @@ async function request(action, params = {}) {
     clearTimeout(activityTimer);
     paint();
     monitor();
-    if (tutorTurn || action === "edit") showLatest();
-    if (view === "study" && !demo) {
+    if (tutorTurn || action === "edit" || view==="book") showLatest();
+    if ((view === "study" || view==="book") && !demo) {
       $("draft").focus({ preventScroll: true });
     }
   }
@@ -745,6 +839,38 @@ function act(action) {
     }
     paint();
     showLatest();
+    return;
+  }
+  if (action.startsWith("share/")) {
+    sharedExchange = action.slice(6);
+    bookPane = "chat";
+    act("book");
+    $("draft").focus({preventScroll:true});
+    return;
+  }
+  if (action==="detach") {sharedExchange="";paint();return;}
+  if (action==="book-read" || action==="book-chat") {
+    bookPane=action==="book-read"?"pdf":"chat";
+    paint();
+    return;
+  }
+  if (action==="older-chat") return send("editor-history",{limit:(book.dialogue?.length||0)+60})
+    .then(update=>{book=update.book;paint();}).catch(e=>{$("notice").textContent=e.message;});
+  if (action==="set-cadence") {
+    const unit=$("unit").value, interval=Number($("cadence").value);
+    if (unit!=="manual" && (!Number.isInteger(interval) || interval<1 || interval>1000)) {
+      $("notice").textContent="Choose a number from 1 to 1000."; return;
+    }
+    return request("editor-cadence",{unit:unit==="manual"?"sessions":unit,interval:unit==="manual"?0:interval});
+  }
+  if (action.startsWith("reopen/")) return request("reopen",{ref:action.slice(7)});
+  if (action.startsWith("revisit/")) {
+    const idea = book.shelf.find(row=>row.id===action.slice(8));
+    if (!idea) return;
+    editorDraft=(editorDraft+"\nPlease reconsider this earlier proposal against the current book.\n"+idea.summary).trim().slice(0,6000);
+    bookPane="chat";
+    paint();
+    $("draft").focus({preventScroll:true});
     return;
   }
   if (["models","edit-book"].includes(action) && D.speed === undefined) {
@@ -834,12 +960,16 @@ function act(action) {
   if (action === "toggle") {
     preview = !preview;
     if (view === "study") syncReader();
-    else paint();
+    else {bookPane="pdf";paint();}
     return;
   }
   if (action.startsWith("focus/"))
     return request("focus", { skill: action.slice(6) });
   if (action === "send") {
+    if (view==="book") {
+      if (book.busy || !editorDraft.trim()) return;
+      return request("editor-chat",{text:editorDraft,ref:sharedExchange});
+    }
     if (!draft.trim()) return;
     if (editing) return request("edit",{chapter:editChapter,text:draft});
     return request("turn", { text: draft });
@@ -875,10 +1005,10 @@ document.addEventListener("change", (e) => {
 });
 document.addEventListener("input", (e) => {
   if (e.target.id === "draft") {
-    draft = e.target.value;
+    if (view==="book") editorDraft=e.target.value; else draft = e.target.value;
     resizeDraft(e.target);
     schedulePreview();
-    $("send").disabled = busy || !draft.trim();
+    $("send").disabled = busy || (view==="book" && book.busy) || !e.target.value.trim();
   }
 });
 document.addEventListener("keydown", (e) => {
@@ -894,7 +1024,7 @@ document.addEventListener("keydown", (e) => {
   }
 });
 window.addEventListener?.("hashchange", () => {
-  if (!demo && !state.meta.planning) act(location.hash === "#progress" ? "progress" : "study");
+  if (!demo && !state.meta.planning) act(["#book","#progress"].includes(location.hash) ? location.hash.slice(1) : "study");
 });
 paint();
 showLatest();

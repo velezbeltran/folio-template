@@ -178,9 +178,10 @@ def rollback(root):
     txn = json.loads(local(log))
     pairs = [(target(root, name), row["before"].encode() if row["before"] is not None else None,
               row["after"]) for name, row in txn["files"].items()]
-    old = local(folder / "previous.pdf") if txn["previous"] else None
-    require(fingerprint(old) == txn["previous"], "The PDF recovery copy has changed.")
-    pairs.append((root / "book.pdf", old, txn["pdf"]))
+    if txn.get("writes_pdf",True):
+        old = local(folder / "previous.pdf") if txn["previous"] else None
+        require(fingerprint(old) == txn["previous"], "The PDF recovery copy has changed.")
+        pairs.append((root / "book.pdf", old, txn["pdf"]))
     for path, before, after in pairs:
         require(fingerprint(local(path)) in (fingerprint(before), after),
                 f"Recovery paused. {path.name} was edited outside Folio. Preserve your copy first.")
@@ -214,7 +215,7 @@ def publish(course, sources, memo, state, pdf):
     for path in files:
         target(root, str(path.relative_to(root)))
     files = {p:data for p,data in files.items() if local(p) != data}
-    previous = local(root / "book.pdf")
+    previous = local(root / "book.pdf") if pdf is not None else None
     recovery = folder / "previous.pdf"
     if previous is not None:
         book.atomic(recovery, previous)
@@ -224,11 +225,13 @@ def publish(course, sources, memo, state, pdf):
         txn[str(p.relative_to(root))] = dict(before=old.decode() if old is not None else None,
                                              after=fingerprint(data))
     log = folder / "publish.json"
-    book.atomic(log, encoded(dict(files=txn, previous=fingerprint(previous), pdf=fingerprint(pdf))))
+    book.atomic(log, encoded(dict(files=txn, previous=fingerprint(previous), pdf=fingerprint(pdf),
+                                  writes_pdf=pdf is not None)))
     try:
         for path,data in files.items():
             restore(path, data)
-        book.atomic(root / "book.pdf", pdf)
+        if pdf is not None:
+            book.atomic(root / "book.pdf", pdf)
         log.unlink()
     except BaseException:
         rollback(root)

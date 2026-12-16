@@ -14,18 +14,51 @@ button:hover { background: #f6f6f6 }
 main { height: calc(100dvh - 42px); overflow: auto; overscroll-behavior: contain }
 article { margin: auto; width: min(100%, 880px) }
 img { display: block; width: 100%; height: auto; margin-bottom: 10px; background: white; box-shadow: 0 1px 4px #0002 }
+dialog { border: 1px solid #ddd; box-shadow: 0 8px 28px #0002; border-radius: 16px; padding: 18px; max-width: min(92vw,720px) }
+dialog::backdrop { background: #0003 }
+#passage { white-space: pre-wrap; font: 16px/1.5 Georgia,serif; overflow: auto; max-height: 60vh; padding-block: 10px; user-select: text }
+#quote { background: #222; color: white; border: none }
+@media (max-width: 450px) { nav { padding-inline: 4px; gap: 2px } button { padding-inline: 4px; font-size: 12px } }
 </style>
 <nav aria-label="Reading controls">
   <select aria-label="Go to page"><!--OPTIONS--></select>
+  <button id="discuss" title="Select text on this page to discuss with the editor">Discuss</button>
   <button id="next" hidden>Next change</button>
   <button id="out" aria-label="Zoom out">−</button>
   <button id="fit" title="Fit width">Fit</button>
   <button id="in" aria-label="Zoom in">+</button>
 </nav>
 <main tabindex="0"><article><!--PAGES--></article></main>
+<dialog aria-label="Discuss a passage"><strong>Select a passage from this page</strong>
+  <div id="passage"></div>
+  <button id="quote" disabled>Quote in editor</button> <button id="cancel">Cancel</button>
+</dialog>
 <script nonce="NONCE">
 const main = document.querySelector("main"), pages = document.querySelector("article");
 const picker = document.querySelector("select");
+const dialog = document.querySelector("dialog");
+const passage = document.getElementById("passage");
+const quote = document.getElementById("quote");
+let selection = "", page = 1;
+document.getElementById("discuss").onclick = ()=>{
+  page = picker.selectedIndex+1;
+  passage.textContent = document.getElementById("text-"+page).textContent;
+  selection = "";
+  quote.disabled = true;
+  dialog.showModal();
+  passage.scrollTop = 0;
+};
+document.addEventListener("selectionchange",()=>{
+  const current = window.getSelection();
+  if (!dialog.open || !current || !passage.contains(current.anchorNode) || !passage.contains(current.focusNode)) return;
+  selection = current.toString().trim();
+  quote.disabled = !selection;
+});
+document.getElementById("cancel").onclick = ()=>dialog.close();
+quote.onclick = ()=>{
+  if (selection) parent.postMessage({action:"discuss-passage",text:selection,page},location.origin);
+  dialog.close();
+};
 const changed = /*CHANGED*/[];
 const next = document.getElementById("next");
 next.hidden = changed.length < 2;

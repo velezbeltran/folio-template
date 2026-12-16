@@ -62,19 +62,20 @@ class Editions(unittest.TestCase):
         self.assertIn("dependent columns",self.e.memo["BOOK_PLAN.md"])
         self.assertIn("rank-deficiency",self.c.sources["practice"])
         self.assertNotIn("rank-deficiency",self.c.sources["coefficients"])
-        self.assertEqual(self.pdf.read_bytes(),b"%PDF-new")
+        self.assertEqual(self.pdf.read_bytes(),b"%PDF-yellow")
         self.open()
         self.decide("undo")
         self.assertEqual(self.start,self.c.sources)
         self.assertFalse(self.e.memo["BOOK_PLAN.md"])
 
-    def test_split_automatic_review_restore_and_highlights(self):
+    def test_split_draft_restore_and_highlights(self):
         def add(payload,writer,w):
             w.call("write_chapter",dict(chapter="new-idea",after="projection",
                    latex=r"\chapter{An idea}\label{new-idea}"+"\n"+"A sufficiently detailed example.\n"*500))
             return dict(summary="Add a chapter.")
         self.c.record(reply())
-        self.run_editor(add,manual=False)
+        self.run_editor(add)
+        self.decide("accept")
         self.assertEqual(list(self.c.sources)[1],"new-idea")
         self.assertIn("new-idea",self.e.baseline)
         self.assertEqual(self.pdf.read_bytes(),b"%PDF-yellow")
@@ -119,7 +120,7 @@ class Editions(unittest.TestCase):
                 if "repair" not in payload:
                     return move(payload,writer,w)
                 return dict(summary="Still broken.")
-            self.assertEqual(self.run_editor(bad,manual=False).call_count,2)
+            self.assertEqual(self.run_editor(bad).call_count,2)
         self.assertEqual(self.start,self.c.sources)
         self.assertEqual(self.pdf.read_bytes(),b"%PDF-old")
         self.open()
@@ -133,7 +134,8 @@ class Editions(unittest.TestCase):
             self.assertTrue(payload["resuming_staged_work"])
             return dict(summary="Compiled.")
         self.run_editor(retry,retry=True)
-        self.assertEqual(self.e.cursor,1)
+        self.assertEqual(self.e.cursor,0)
+        self.decide("accept")
         self.assertIn("rank-deficiency",self.c.sources["practice"])
         self.assertFalse(self.e.status()["retry"])
 
@@ -239,9 +241,14 @@ class Editions(unittest.TestCase):
                                        replacement=r"\label{prediction-revised}"))
             return dict(summary="Changed a heading.")
         self.c.record(reply())
-        self.run_editor(remove,manual=False)
+        def plan(context,writer,w):
+            w.call("propose_revision",dict(chapters=["practice"],summary="Rename the heading."))
+            return "Rename the heading."
+        self.run_editor(plan,manual=False)
+        with patch("editor.draft",side_effect=remove):
+            self.e.schedule("normal",manual=True,mode="implement",revision=self.e.revision())
+            self.e.worker.join(5)
         self.assertTrue(self.e.pending)
-        self.assertEqual(self.e.cursor,0)
         self.assertEqual(self.start,self.c.sources)
         self.decide("discard")
         self.assertEqual(self.e.cursor,1)
@@ -252,10 +259,10 @@ class Editions(unittest.TestCase):
         self.c.record(reply(ref="saved",transcript=self.s.memory.session))
         self.open()
         def recall(payload,writer,w):
-            self.assertEqual(payload["earlier_exchanges"][0]["learner"],"A geometric question")
+            self.assertEqual(payload["batch"][0]["learner"],"A geometric question")
             data=w.call("search_exchanges",dict(ref="saved"))
             self.assertEqual(data["plots"][0]["title"],"A line")
             return dict(summary="Reviewed.")
         self.run_editor(recall,manual=False)
-        self.assertEqual(self.e.message,"Reviewed.")
+        self.assertEqual(self.e.messages[-1]["text"],"Reviewed.")
         self.assertEqual(self.e.cursor,1)
