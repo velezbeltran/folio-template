@@ -31,3 +31,12 @@ conversations/
 skills/
 prior.json
 skill-map.json
+
+# Local textbook library and course records
+/references/*
+!/references/README.md
+memory/
+!/src/folio/memory/
+/build/
+*.egg-info/
+.ruff_cache/

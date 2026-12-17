@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Folio</title>
+<style>/*CSS*/</style>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="mark"></span>Folio</div>
+  <nav id="tabs" aria-label="Course views"></nav>
+  <div id="mode"></div>
+</header>
+<div id="notice" role="status"></div>
+<div id="workspace">
+  <main id="app"></main>
+  <section id="reader" aria-label="Book beside chat" hidden>
+    <div class="reader-top">
+      <strong id="reader-title">Textbook</strong>
+      <a id="reader-link" target="_blank" rel="noopener">Open PDF ↗</a>
+      <button type="button" data-do="reader" aria-label="Close book" title="Close book">×</button>
+    </div>
+    <iframe id="reader-pdf" title="Textbook alongside chat"></iframe>
+    <div id="reader-actions"></div>
+  </section>
+</div>
+<dialog id="skill-dialog" aria-labelledby="skill-heading">
+  <h2 id="skill-heading"></h2>
+  <label for="skill-text">Skill notes</label>
+  <p class="quiet">Correct an impression, add a useful example or leave an open question. You can use Markdown and LaTeX. Editing notes leaves your rating and earlier work intact.</p>
+  <textarea id="skill-text" rows="12" maxlength="3000"></textarea>
+  <div id="skill-error" role="alert"></div>
+  <div class="settings-actions">
+    <button data-do="cancel-skill">Cancel</button>
+    <button id="save-skill" data-do="save-skill" class="primary">Save notes</button>
+  </div>
+</dialog>
+<dialog id="notes-dialog" aria-labelledby="notes-title">
+  <h2 id="notes-title">Tutor notes</h2>
+  <p class="quiet">Changing the plan replaces the suggested next step. Changing the notes supersedes recent observations. The tutor sees your corrections on the next turn. Your evidence stays intact.</p>
+  <label for="plan-text">Priorities and open questions</label>
+  <textarea id="plan-text" rows="5" maxlength="2400"></textarea>
+  <label for="learner-text">Understanding and teaching strategies</label>
+  <textarea id="learner-text" rows="9" maxlength="5000"></textarea>
+  <label><input id="save-chats" type="checkbox"> Save new conversations on this computer</label>
+  <label><input id="auto-reflect" type="checkbox"> Allow background reflection using Codex</label>
+  <p class="quiet">Study evidence is saved separately. Codex receives relevant excerpts when consulting history or reflecting. Reflection uses your Codex allowance.</p>
+  <div id="notes-error" role="alert"></div>
+  <div class="settings-actions">
+    <button data-do="close-notes">Cancel</button>
+    <button class="primary" data-do="save-notes">Save notes</button>
+  </div>
+</dialog>
+<dialog id="archive-dialog" aria-labelledby="archive-title">
+  <div class="archive-bar"><h2 id="archive-title">Conversations</h2><button data-do="close-history">Close</button></div>
+  <form id="find-chat"><input type="search" maxlength="200" id="query" aria-label="Search conversations" placeholder="Search this course"><button type="submit" class="primary">Search</button></form>
+  <div id="archive-list"></div>
+</dialog>
+<dialog id="model-dialog" aria-labelledby="model-title">
+  <h2 id="model-title">Tutor settings</h2>
+  <p>Changes apply from your next message in this session.</p>
+  <label for="model-choice">Model</label><select id="model-choice"></select>
+  <label for="effort-choice">Reasoning effort</label><select id="effort-choice"></select>
+  <label for="speed-choice">Speed</label><select id="speed-choice"></select>
+  <p id="speed-help"></p>
+  <div class="settings-actions">
+    <button type="button" data-do="cancel-model">Cancel</button>
+    <button type="button" data-do="apply-model" class="primary">Apply</button>
+  </div>
+</dialog>
+<dialog id="preferences" aria-labelledby="settings-title" aria-describedby="settings-help">
+  <h2 id="settings-title">Project instructions</h2>
+  <p id="settings-course"></p>
+  <p id="settings-help">Plain text guides tutoring and reflection. Use a heading on its own line to direct the following text to one agent. Choose ## TUTOR_AGENT, ## EDITOR_AGENT, ## REFLECTION_AGENT or ## ALL_AGENTS. Each uses its preferences on its next turn.</p>
+  <textarea id="settings-text" aria-label="Project instructions" rows="9" maxlength="6000"
+    placeholder="For example, start with a geometric picture and help me discover the key step before showing a proof."></textarea>
+  <div id="settings-error" role="alert"></div>
+  <div class="settings-actions">
+    <button type="button" data-do="cancel-settings">Cancel</button>
+    <button type="button" class="primary" data-do="save-settings">Save instructions</button>
+  </div>
+</dialog>
+<script>
+"use strict";
+const D=/*DATA*/;
+/*APP*/
+</script>
+</body>
+</html>

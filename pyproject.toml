@@ -1,0 +1,29 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "folio-study"
+version = "0.1.0"
+description = "A persistent local tutor and textbook editor using Codex"
+readme = "README.md"
+requires-python = ">=3.10"
+
+[project.scripts]
+folio = "folio.cli:main"
+
+[tool.hatch.build]
+exclude = ["**/.DS_Store", "**/*.pdf", "**/__pycache__", "**/*.pyc"]
+
+[tool.hatch.build.targets.wheel]
+only-include = ["src/folio", "instructions", "frontend", "templates", "examples"]
+
+[tool.hatch.build.targets.wheel.sources]
+"src" = ""
+"instructions" = "folio/instructions"
+"frontend" = "folio/frontend"
+"templates" = "folio/templates"
+"examples" = "folio/examples"
+
+[tool.hatch.build.targets.sdist]
+only-include = ["src/folio", "instructions", "frontend", "templates", "examples", "tests", "README.md", "Makefile", "AGENTS.md", "references/README.md"]

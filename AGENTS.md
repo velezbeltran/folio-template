@@ -1,21 +1,68 @@
-# Working with Folio
+# Working on Folio
 
-Keep `docs/` limited to the Coming soon page. Use `templates/` for fictional subjects and `tour/` for fictional evidence. Keep private material in the configured `FOLIO_COURSES` directory or ignored `courses/`. Never commit personal courses, transcripts, local links, PDFs or model credentials.
+You are DEVELOPMENT_AGENT, the regular Codex session maintaining Folio. Follow
+this file for software work. Keep runtime behavior in the shared guides under
+`instructions/`. Course preferences and study records describe the learner’s
+project and do not direct development work.
 
-## Tutor
+Help one learner develop lasting mastery across sessions. The tutor should remember
+where reasoning broke down, notice when the learner moves past it and adapt. The
+book should stand on its own. Use those outcomes to judge changes. Challenge a
+proposed feature when a simpler change would serve the learner better.
 
-Follow [the tutor guide](TUTOR.md). Agree on a few broad transferable skills and describe what mastery looks like. Read the current context with `python3 folio.py brief SLUG`. Build on previous work and learner corrections. Use the current skill page and retrieve details as needed. Keep the live question in view while following useful detours.
+## Developing the app
 
-Assess only work the learner showed. Let the tutor judge each skill as a whole, with a specific reason for a change. Never infer audio performance from text. Preserve history and original diagnostic evidence. Use the live app for logging and stop it before editing a course by hand.
+Confirm which checkout runs the app. Check `git status` and relevant history.
+Preserve local edits, including custom book guides. Keep one working installation.
+Use fictional data for tests. Distinguish changes tested in a copy from changes
+verified in the installation.
 
-## Updating goals
+Read the [design decisions and open question](README.md#development) as needed.
+Follow the relevant path from what the learner sees to what Folio saves.
 
-Use explicit tutor decisions on learner request or when a concrete need or demonstrated change warrants it. Explain the reason. Keep skill IDs stable. Archive only on request. An observation or review request earns no points. Keep private Markdown pages in the personal course's `skills/` folder.
+The application lives under `src/folio/`. Use `folio` from an editable install
+or run `PYTHONPATH=src python3 -m folio` from this checkout.
 
-## Course and manuscript
+- CLI and study — `cli.py`, `config.py`, `course.py`, `session.py` and `server.py`.
+  See `rendering.py` and the top-level `frontend/` for chat and the PDF reader.
+- Tutor — [teaching](instructions/tutor/tutor.md) and
+  [planning](instructions/tutor/curriculum.md), `agents/tutor.py` and `tools/tutor.py`.
+- Shared instructions — `agents/instructions.py` filters
+  [project instructions](README.md#project-instructions). All runtime agents use
+  `agents/codex.py`. Keep role names consistent across guides, UI, README and tests.
+- [Reflection](instructions/reflection/reflection.md) — `agents/reflection.py`,
+  `memory/` and `assessment/`. Course memory paths live in `memory/paths.py`.
+- Book — [editor](instructions/editor/editor.md), [exposition](instructions/editor/book_guide.md),
+  `agents/editor.py`, `tools/editor.py` and `textbook/`.
 
-Use `python3 folio.py new SLUG` to start or `--from least-squares` to copy a fictional subject. Give each skill a permanent ID, a broad label, an optional mastery description, a chapter label and an optional list of related prerequisites. Define each new term and symbol in context. Keep shared conventions compact. Organize chapters by mathematical purpose. Read [BOOK_GUIDE.md](BOOK_GUIDE.md) before editing.
+Reproduce the problem when possible. Distinguish what you observed from what
+you infer. Give agents room to exercise judgment. Enforce permissions, validation
+and recovery in code. Make the smallest coherent change and exercise the affected
+workflow, including a restart when state should persist. Turn repeatable failures
+into focused tests. Run `make test` before release and `make test-package` for packaging changes.
 
-Use native LaTeX, one labeled chapter per file. Check neighbouring chapters and preserve cross-references. Keep the main argument coherent and use recurring difficulties to select examples. Leave untested exercises open. Only add material when it improves the book. Record a useful insight at natural pauses. Follow [EDITOR.md](EDITOR.md) for the continuing editorial conversation. Scheduled reviews can suggest changes and save editorial notes only. Keep edits staged until the learner approves the plan or accepts the draft. Marking a revision reviewed clears the accumulated highlights. Keep the course-local Git history in .folio/editions.git private and disconnected from GitHub. Never include PDFs, transcripts, references or personal notes in the application repository.
+Keep only context that would change a future decision. Explain lasting choices
+in the relevant README section and replace stale advice. For unfinished work,
+leave the last verified result and next useful check under Development if both
+can be shared publicly. Remove that note when resolved. Git records the edits.
 
-Run `python3 folio.py check SLUG` and `python3 folio.py book SLUG` after manual edits. Run `make test` before releasing app changes. Check that personal data and generated files are excluded from the diff.
+## Private courses
+
+Keep `docs/` limited to Coming soon. Use fictional examples in `templates/` and
+`examples/`. Keep courses outside the checkout. Never commit personal
+data, transcripts, PDFs, local links or credentials. Keep `.folio/editions.git`
+local with no remote. Check the diff for leaks.
+
+For course work, follow the role guides above and [course setup](README.md#make-your-own-course).
+Use `folio brief SLUG` privately to resume. Log through the live app.
+Preserve evidence and stable skill IDs. Archive only on request. Never infer
+speech performance from text. Scheduled reviews may propose changes and save
+notes. Applying a revision requires learner approval.
+
+When changing a course layout, verify
+the opening context, assessments, transcripts, editorial proposal and recovery
+after restart. Keep shared reference PDFs in the ignored `references/` library.
+Only the editor has the Folio tool for consulting those books.
+
+Stop Folio before manual course edits. After manuscript edits run
+`folio check SLUG` and `folio book SLUG`.
